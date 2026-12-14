@@ -1,0 +1,27 @@
+{
+  "name": "skin-lesion-agent-backend",
+  "version": "0.1.0",
+  "description": "Application backend API for the Agentic AI-Based Skin Lesion Analysis and Risk Awareness System",
+  "type": "module",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "mongoose": "^9.13.4"
+  },
+  "devDependencies": {
+    "supertest": "^7.0.0"
+  }
+}

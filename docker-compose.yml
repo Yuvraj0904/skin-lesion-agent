@@ -1,0 +1,133 @@
+# ==============================================================================
+# DEVELOPMENT-ONLY Docker Compose Configuration
+#
+# This file is intended strictly for local development (bind-mounted source
+# folders, dev servers with hot reload, and non-TLS local loopback ports).
+# Production deployments MUST NOT use dev volumes/commands and must instead run
+# built images behind TLS termination (see infrastructure/nginx/default.conf.template)
+# with NODE_ENV=production, ENVIRONMENT=production, COOKIE_SECURE=true, and
+# real credentials.
+# ==============================================================================
+
+services:
+  mongodb:
+    image: mongo:7
+    container_name: skin-lesion-mongodb
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:?Set MONGO_INITDB_ROOT_USERNAME in .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD:?Set MONGO_INITDB_ROOT_PASSWORD in .env}
+      MONGO_INITDB_DATABASE: ${MONGO_INITDB_DATABASE:-skin_lesion_agent}
+    volumes:
+      - mongo_data:/data/db
+    networks:
+      # Internal-only network: MongoDB has no internet egress and no frontend/agent access
+      - db_net
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  agent-service:
+    build:
+      context: ./agent-service
+      dockerfile: Dockerfile
+    container_name: skin-lesion-agent-service
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: development
+      HOST: 0.0.0.0
+      PORT: 8000
+      GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY in .env}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5000,http://backend:5000}
+      STORAGE_TYPE: ${STORAGE_TYPE:-local}
+      STORAGE_LOCAL_DIR: ${STORAGE_LOCAL_DIR:-/app/storage}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - ./agent-service:/app
+      - /app/.venv
+      - agent_storage:/app/storage
+    networks:
+      # Private internal bridge shared only with backend (not published to host)
+      - agent_net
+    command: ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--no-access-log"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request, sys; r = urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3); sys.exit(0 if r.status == 200 else 1)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: skin-lesion-backend
+    restart: unless-stopped
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      agent-service:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      PORT: 5000
+      MONGODB_URI: ${BACKEND_MONGODB_URI:?Set BACKEND_MONGODB_URI in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      AGENT_SERVICE_URL: ${AGENT_SERVICE_URL:-http://agent-service:8000}
+      COOKIE_SECURE: "false"
+      COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-lax}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-5000}:5000"
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+    networks:
+      - db_net
+      - agent_net
+      - edge_net
+    command: ["npm", "run", "dev"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: skin-lesion-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:5000/api}
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - edge_net
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+
+volumes:
+  mongo_data:
+  agent_storage:
+
+networks:
+  db_net:
+    driver: bridge
+    internal: true
+  agent_net:
+    driver: bridge
+  edge_net:
+    driver: bridge

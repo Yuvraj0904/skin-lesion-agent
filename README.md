@@ -1,0 +1,258 @@
+# Agentic AI-Based Skin Lesion Analysis and Risk Awareness System
+
+A production-minded, modular, security-first three-tier web application designed for educational skin lesion image analysis and risk awareness.
+
+> **Disclaimer:** This system is strictly an educational and risk-awareness tool. It is **not** a medical device and does not provide clinical diagnoses.
+
+---
+
+## 1. Project Overview
+
+The platform separates user-facing presentation, application security/persistence, and Agentic AI orchestration into independent, horizontally scalable services:
+
+1. **Frontend (`frontend/`)**: React + Vite + Tailwind CSS SPA providing a clean UI and communicating exclusively with the Application Backend.
+2. **Application Backend (`backend/`)**: Node.js (ES Modules) + Express + Mongoose API gateway handling authentication, authorization, input sanitization, rate limiting, and persistent user/report data (auth and persistence models arrive in Phase 2).
+3. **Agentic AI Service (`agent-service/`)**: Python + FastAPI service hosting future LangGraph workflows, OpenCV image preprocessing tools, and Google Gemini multimodal integration (Phase 3+).
+
+---
+
+## 2. System Architecture
+
+```text
+[ User Browser ]
+       │  HTTPS / HTTP (React + Vite)
+       ▼
+[ Nginx Reverse Proxy (Optional / Prod) ]
+       │  /api/*
+       ▼
+[ Node.js + Express Backend ] ──────► [ MongoDB / MongoDB Atlas ]
+       │  Internal HTTP (strict allowlist)
+       ▼
+[ Python + FastAPI Agent Service ] ──► [ Storage Abstraction / Google Gemini API ]
+```
+
+### Key Architectural Boundaries
+- **Service Isolation**: Neither `mongodb` nor `agent-service` is exposed to public browser traffic in Docker Compose; all client traffic enters through the frontend and Express API.
+- **Centralized Configuration**: Each service validates mandatory environment variables at startup and fails fast without logging secrets.
+- **Non-blocking & Stateless Design**: Services avoid in-process session state and apply request timeouts, payload size caps, and rate limiting.
+
+---
+
+## 3. Technology Stack
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | React.js 19, Vite 7, Tailwind CSS 4, React Router 7, Axios, Vitest |
+| **Application Backend** | Node.js (ESM), Express 4, Mongoose 9, Helmet, CORS, `express-rate-limit`, `cookie-parser`, `node:test` + Supertest |
+| **Agentic AI Service** | Python 3.12+ (tested on 3.14.7), FastAPI, Pydantic v2, `pydantic-settings`, Uvicorn, Pytest, HTTPX *(LangGraph, Gemini SDK, OpenCV in Phase 3+)* |
+| **Database & Storage** | MongoDB / MongoDB Atlas, local storage abstraction (extensible to object storage) |
+| **Infrastructure** | Docker, Docker Compose, Nginx reverse proxy template |
+
+---
+
+## 4. Folder Structure
+
+```text
+skin-lesion-agent/
+├── frontend/
+│   ├── src/
+│   │   ├── components/         # Reusable UI primitives & layout
+│   │   ├── config/             # Centralized VITE_* env validation
+│   │   ├── constants/          # Route & API endpoint constants
+│   │   ├── context/            # React Context state management
+│   │   ├── features/           # Feature-scoped modules (e.g., health/)
+│   │   ├── hooks/              # Custom React hooks
+│   │   ├── pages/              # Route-level page views
+│   │   ├── routes/             # React Router configuration
+│   │   ├── services/           # Axios client & interceptors
+│   │   └── utils/              # Shared formatting helpers
+│   ├── tests/                  # Vitest + Testing Library tests
+│   ├── .env.example
+│   ├── Dockerfile
+│   ├── package.json
+│   └── vite.config.js
+├── backend/
+│   ├── src/
+│   │   ├── config/             # Env validation, Mongoose DB, CORS config
+│   │   ├── constants/          # HTTP status codes & security defaults
+│   │   ├── controllers/        # Thin HTTP request/response handlers
+│   │   ├── middleware/         # Rate limits, NoSQL sanitization, logging, errors
+│   │   ├── models/             # Mongoose schemas (Phase 2+)
+│   │   ├── routes/             # Express route definitions
+│   │   ├── services/           # Business & health-check logic
+│   │   ├── utils/              # ApiError, ApiResponse, asyncHandler, redacting logger
+│   │   ├── validators/         # Input validation schemas/rules
+│   │   └── app.js              # Express app factory
+│   ├── tests/                  # Node test runner + Supertest suite
+│   ├── .env.example
+│   ├── Dockerfile
+│   ├── package.json
+│   └── server.js
+├── agent-service/
+│   ├── app/
+│   │   ├── agents/             # LangGraph agents (Phase 3+)
+│   │   ├── api/                # FastAPI routes, middleware, dependencies, exceptions
+│   │   ├── config/             # Pydantic Settings & JSON redacting logger
+│   │   ├── schemas/            # Strict Pydantic v2 request/response models
+│   │   ├── services/           # Service layer logic
+│   │   ├── tools/              # OpenCV & analysis tools (Phase 3+)
+│   │   ├── utils/              # Sensitive-data redaction utilities
+│   │   ├── workflows/          # LangGraph orchestration workflows (Phase 3+)
+│   │   └── factory.py          # FastAPI app factory
+│   ├── tests/                  # Pytest + FastAPI TestClient suite
+│   ├── .env.example
+│   ├── Dockerfile
+│   ├── main.py                 # ASGI & CLI entrypoint
+│   └── requirements.txt
+├── infrastructure/
+│   ├── nginx/
+│   │   └── default.conf.template
+│   └── README.md
+├── .env.example
+├── .gitignore
+├── docker-compose.yml
+└── README.md
+```
+
+---
+
+## 5. Prerequisites
+
+- **Node.js** `>= 20.x` and **npm**
+- **Python** `>= 3.12` (with `venv` and `pip`)
+- **MongoDB** (local MongoDB Community Server or MongoDB Atlas URI)
+- **Docker** & **Docker Compose** (optional, for containerized development)
+
+---
+
+## 6. Installation Instructions
+
+### Frontend
+```bash
+cd frontend
+npm install
+```
+> **Note for Windows Smart App Control users:** `frontend/package.json` includes a `rollup` override to `@rollup/wasm-node` so Vite and Vitest run cleanly even when unsigned native `.node` binaries are restricted by Windows Application Control policies.
+
+### Backend
+```bash
+cd backend
+npm install
+```
+
+### Python Agent Service
+```bash
+cd agent-service
+python -m venv .venv
+# Linux/macOS: source .venv/bin/activate
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.lock
+```
+- `requirements.txt` pins direct dependencies; `requirements.lock` locks all transitive versions for reproducible local and Docker builds.
+
+---
+
+## 7. Environment Variable Setup
+
+Never commit `.env` files. Copy each `.env.example` to `.env` and fill in real values:
+
+```bash
+cp .env.example .env
+cp frontend/.env.example frontend/.env
+cp backend/.env.example backend/.env
+cp agent-service/.env.example agent-service/.env
+```
+
+- **`frontend/.env`**: `VITE_API_BASE_URL` (public URL only; **never** put secrets in `VITE_*` variables).
+- **`backend/.env`**: `PORT`, `NODE_ENV`, `MONGODB_URI`, `JWT_SECRET`, `FRONTEND_URL`, `AGENT_SERVICE_URL`, cookie and rate-limit settings.
+- **`agent-service/.env`**: `ENVIRONMENT`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `ALLOWED_ORIGINS`, `STORAGE_TYPE`, `STORAGE_LOCAL_DIR`, timeout/upload/rate-limit settings.
+
+Both `backend` and `agent-service` fail fast at startup if mandatory variables are missing or malformed.
+
+---
+
+## 8. Running Each Service Locally
+
+### Frontend
+```bash
+cd frontend
+npm run dev
+# Production build: npm run build
+# Unit tests:       npm test
+```
+Runs at `http://localhost:5173`.
+
+### Backend
+```bash
+cd backend
+npm run dev
+# Production start: npm start
+# Tests:            npm test
+```
+Runs at `http://localhost:5000`.
+
+### Python Agent Service
+```bash
+cd agent-service
+# Ensure .venv is activated
+uvicorn main:app --host 0.0.0.0 --port 8000 --reload --no-access-log
+# Tests: pytest -v
+```
+Runs at `http://localhost:8000`.
+
+---
+
+## 9. Running with Docker Compose (Development)
+
+`docker-compose.yml` is strictly for **local development** (hot reload, bind-mounted source folders, non-TLS loopback ports).
+
+1. Create root `.env` from `.env.example` and provide strong passwords/secrets.
+2. Start the development stack:
+```bash
+docker compose up --build
+```
+- Frontend: `http://127.0.0.1:5173`
+- Backend: `http://127.0.0.1:5000/api/health`
+- **Network Segmentation**: `mongodb` runs on an internal-only `db_net` (no internet egress, reachable only by `backend`); `agent-service` runs on private `agent_net` without host ports; `frontend` sits on `edge_net`.
+- **Production Note**: Production deployments must build static frontend assets, remove dev bind mounts and `--reload` / `npm run dev` commands, enforce `NODE_ENV=production`, `ENVIRONMENT=production`, `COOKIE_SECURE=true`, and terminate TLS at Nginx (`infrastructure/nginx/default.conf.template`).
+
+---
+
+## 10. Health-Check Endpoints
+
+| Service | Method & Path | Purpose |
+| :--- | :--- | :--- |
+| **Backend** | `GET /api/health` | Reports service status (`ok` / `degraded`), uptime, environment, and live MongoDB connection state |
+| **Agent Service** | `GET /health` | Reports service status, environment, configured Gemini model, honest `gemini_configured` flag, storage mode, and uptime |
+
+---
+
+## 11. Security Measures Implemented (Phase 1)
+
+- **HTTP Security Headers**: `helmet` in Express (strict CSP, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `X-Powered-By` disabled, production HSTS) and baseline security headers in FastAPI.
+- **Strict CORS Allowlisting**: Configured via `FRONTEND_URL` (backend) and `ALLOWED_ORIGINS` (agent service); rejects unapproved origins.
+- **Rate Limiting**: `express-rate-limit` general limiter + strict auth/expensive limiter factory in Express; per-minute sliding-window limiter middleware in FastAPI.
+- **Payload & Timeout Protections**: `100kb` JSON/urlencoded limits and HTTP server timeouts in Express; `MAX_UPLOAD_SIZE_MB` enforcement on both `Content-Length` and streamed ASGI bodies (with `REQUEST_TIMEOUT_SECONDS` cooperative asyncio timeout) in FastAPI.
+- **NoSQL Injection & Prototype Pollution Defense**: Defense-in-depth stripping of `$`/`.`/prototype keys in `req.body` and `req.params` (without mutating `req.query`), paired with strict allowlisted query validation. Generic sanitization alone does not prevent NoSQL injection; services must also enforce strict DTOs and explicit Mongoose query construction.
+- **Strict Input Validation**: Centralized validation middleware rejecting unexpected parameters (`VALIDATION_ERROR`) and strict Pydantic v2 `extra="forbid"` schemas in FastAPI.
+- **Centralized Non-Leaking Error Handling**: Uniform JSON error payloads with correlation `requestId` and no stack trace leakage to clients.
+- **Sensitive-Data Redacting Structured Logging**: JSON loggers in both Node.js and Python mask passwords, tokens, JWTs, MongoDB URI credentials, and API keys.
+- **Secure Cookie Defaults**: Centralized helper configuring `httpOnly: true`, `sameSite`, and production `secure: true` ready for Phase 2 JWT cookies.
+- **Container Least Privilege**: Non-root users (`appuser`) in service Dockerfiles.
+
+---
+
+## 12. Current Implementation Status
+
+- **Completed (Phase 1 — Foundation)**:
+  - Monorepo folder structure for `frontend`, `backend`, `agent-service`, and `infrastructure`
+  - Centralized environment validation and `.env.example` templates
+  - Security middleware, structured redacting logging, and error handling
+  - `GET /api/health` (Express) and `GET /health` (FastAPI) endpoints
+  - Frontend React + Vite + Tailwind + React Router + Axios foundation with System Health UI
+  - Automated unit/integration test suites for all three services
+  - Dockerfiles and development `docker-compose.yml`
+- **Pending (Future Phases — Awaiting Approval)**:
+  - Phase 2: User authentication (JWT in HTTP-only cookies, `bcryptjs`), Mongoose models & indexes, protected user routes
+  - Phase 3: Secure image upload/storage abstraction, OpenCV preprocessing, LangGraph + Gemini risk-awareness workflow
+  - Phase 4: Historical report dashboard with pagination, end-to-end tests, production deployment hardening

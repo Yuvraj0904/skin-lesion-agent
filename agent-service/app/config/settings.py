@@ -1,0 +1,186 @@
+"""Centralized, validated environment configuration for the agent service."""
+
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlparse
+
+from dotenv import dotenv_values
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
+
+PLACEHOLDER_GEMINI_KEYS = frozenset({"your_gemini_api_key_here", "changeme", "placeholder"})
+ALLOWED_ENVIRONMENTS = frozenset({"development", "test", "production"})
+ALLOWED_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR"})
+
+
+class ConfigurationError(RuntimeError):
+    """Raised when mandatory configuration variables are missing or invalid."""
+
+
+def _validate_strict_origin(raw_origin: str) -> str:
+    """Validate that an allowed CORS origin has scheme+host(+port) only."""
+    origin = raw_origin.strip()
+    parsed = urlparse(origin)
+
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"Invalid origin URL in ALLOWED_ORIGINS: {origin}")
+    if parsed.username or parsed.password:
+        raise ValueError("ALLOWED_ORIGINS entries must not contain credentials.")
+    if parsed.query or "?" in origin:
+        raise ValueError("ALLOWED_ORIGINS entries must not contain query strings.")
+    if parsed.fragment or "#" in origin:
+        raise ValueError("ALLOWED_ORIGINS entries must not contain URL fragments.")
+    if parsed.path not in ("", "/") or origin.endswith("/"):
+        raise ValueError("ALLOWED_ORIGINS entries must not contain a path or trailing slash.")
+
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
+class Settings(BaseModel):
+    """Validated service settings loaded from environment variables."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    environment: Literal["development", "test", "production"] = "development"
+    host: str = Field(default="0.0.0.0", min_length=1)
+    port: int = Field(default=8000, ge=1, le=65535)
+
+    gemini_api_key: SecretStr = Field(..., min_length=1)
+    gemini_model: str = Field(..., min_length=1)
+
+    allowed_origins: tuple[str, ...] = Field(..., min_length=1)
+
+    storage_type: Literal["local"] = "local"
+    storage_local_dir: str = Field(..., min_length=1)
+
+    max_upload_size_mb: int = Field(default=10, ge=1, le=50)
+    request_timeout_seconds: int = Field(default=30, ge=1, le=300)
+    rate_limit_requests_per_minute: int = Field(default=60, ge=1, le=10000)
+    rate_limit_max_clients: int = Field(default=10000, ge=10, le=100000)
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    @field_validator("gemini_api_key")
+    @classmethod
+    def validate_gemini_key_not_blank(cls, value: SecretStr) -> SecretStr:
+        raw = value.get_secret_value().strip()
+        if not raw:
+            raise ValueError("GEMINI_API_KEY must not be empty.")
+        return SecretStr(raw)
+
+    @field_validator("gemini_model")
+    @classmethod
+    def validate_gemini_model(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("GEMINI_MODEL must not be empty.")
+        return cleaned
+
+    @field_validator("allowed_origins", mode="before")
+    @classmethod
+    def parse_allowed_origins(cls, value: object) -> tuple[str, ...]:
+        if isinstance(value, str):
+            items = [origin.strip() for origin in value.split(",") if origin.strip()]
+        elif isinstance(value, (list, tuple)):
+            items = [str(origin).strip() for origin in value if str(origin).strip()]
+        else:
+            raise ValueError("ALLOWED_ORIGINS must be a comma-separated list of URLs.")
+
+        if not items:
+            raise ValueError("ALLOWED_ORIGINS must contain at least one origin URL.")
+
+        return tuple(_validate_strict_origin(origin) for origin in items)
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def normalize_log_level(cls, value: object) -> str:
+        normalized = str(value).strip().upper()
+        if normalized not in ALLOWED_LOG_LEVELS:
+            raise ValueError(f"LOG_LEVEL must be one of {sorted(ALLOWED_LOG_LEVELS)}.")
+        return normalized
+
+    @field_validator("environment", mode="before")
+    @classmethod
+    def normalize_environment(cls, value: object) -> str:
+        normalized = str(value).strip().lower()
+        if normalized not in ALLOWED_ENVIRONMENTS:
+            raise ValueError(f"ENVIRONMENT must be one of {sorted(ALLOWED_ENVIRONMENTS)}.")
+        return normalized
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
+
+    @property
+    def is_gemini_configured(self) -> bool:
+        raw_key = self.gemini_api_key.get_secret_value().strip().lower()
+        return bool(raw_key) and raw_key not in PLACEHOLDER_GEMINI_KEYS
+
+    @property
+    def max_request_bytes(self) -> int:
+        return self.max_upload_size_mb * 1024 * 1024
+
+
+def load_settings(
+    env_mapping: dict[str, str] | None = None,
+    *,
+    env_file: Path | str | None = ".env",
+) -> Settings:
+    """Load and validate service settings, failing cleanly when mandatory vars are missing."""
+    merged_env: dict[str, str] = {}
+
+    if env_mapping is not None:
+        merged_env = dict(env_mapping)
+    else:
+        if env_file is not None and Path(env_file).is_file():
+            file_values = dotenv_values(env_file)
+            for key, value in file_values.items():
+                if value is not None:
+                    merged_env[key] = value
+        # Real process environment variables override .env file entries
+        merged_env.update(os.environ)
+
+    mandatory_keys = (
+        "ENVIRONMENT",
+        "GEMINI_API_KEY",
+        "GEMINI_MODEL",
+        "ALLOWED_ORIGINS",
+        "STORAGE_TYPE",
+        "STORAGE_LOCAL_DIR",
+    )
+    missing = [key for key in mandatory_keys if not merged_env.get(key, "").strip()]
+    if missing:
+        raise ConfigurationError(
+            f"Missing mandatory environment variable(s): {', '.join(missing)}"
+        )
+
+    normalized_input = {
+        key.lower(): value for key, value in merged_env.items() if key is not None
+    }
+
+    try:
+        settings = Settings.model_validate(normalized_input)
+    except ValidationError as exc:
+        # Format validation issues cleanly without exposing secret field values
+        field_errors = []
+        for err in exc.errors():
+            location = ".".join(str(part) for part in err["loc"])
+            field_errors.append(f"{location}: {err['msg']}")
+        raise ConfigurationError(
+            f"Invalid agent-service configuration: {' | '.join(field_errors)}"
+        ) from exc
+
+    if settings.is_production and not settings.is_gemini_configured:
+        raise ConfigurationError(
+            "GEMINI_API_KEY must be set to a real API key (not a placeholder) in production."
+        )
+
+    return settings
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Cached settings accessor for runtime use."""
+    return load_settings()
