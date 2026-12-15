@@ -1,3 +1,4 @@
+import net from 'node:net';
 import dotenv from 'dotenv';
 
 const VALID_NODE_ENVS = new Set(['development', 'test', 'production']);
@@ -103,6 +104,156 @@ function parseCorsOrigins(rawFrontendUrl) {
   return origins.map((origin) => validateStrictOrigin(origin, 'FRONTEND_URL'));
 }
 
+function parsePort(portStr) {
+  if (!/^[1-9]\d{0,4}$/.test(portStr)) {
+    return null;
+  }
+  const portNum = Number.parseInt(portStr, 10);
+  return portNum >= 1 && portNum <= 65535 ? portNum : null;
+}
+
+function isValidDnsHostname(hostname) {
+  if (!hostname || hostname.length > 253) {
+    return false;
+  }
+  if (hostname.startsWith('.') || hostname.endsWith('.') || hostname.includes('..')) {
+    return false;
+  }
+
+  const labels = hostname.split('.');
+  const labelPattern = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
+  if (!labels.every((label) => labelPattern.test(label))) {
+    return false;
+  }
+
+  // Reject dotted all-numeric strings (e.g. malformed IPv4 like 999.1.1.1 or 1.2.3.4.5)
+  const lastLabel = labels[labels.length - 1];
+  return !/^\d+$/.test(lastLabel);
+}
+
+function validateHostPortSegment(segment, { allowPort, isSrv }) {
+  if (!segment) {
+    return false;
+  }
+
+  if (segment.startsWith('[')) {
+    if (isSrv) {
+      return false;
+    }
+    const closeBracketIndex = segment.indexOf(']');
+    if (closeBracketIndex <= 1 || segment.indexOf('[', 1) !== -1) {
+      return false;
+    }
+
+    const ipv6Literal = segment.slice(1, closeBracketIndex);
+    if (!net.isIPv6(ipv6Literal)) {
+      return false;
+    }
+
+    const remainder = segment.slice(closeBracketIndex + 1);
+    if (remainder === '') {
+      return true;
+    }
+    if (!allowPort || !remainder.startsWith(':')) {
+      return false;
+    }
+    return parsePort(remainder.slice(1)) !== null;
+  }
+
+  if (segment.includes('[') || segment.includes(']')) {
+    return false;
+  }
+
+  const colonIndex = segment.indexOf(':');
+  let hostname = segment;
+  if (colonIndex !== -1) {
+    if (!allowPort || segment.indexOf(':', colonIndex + 1) !== -1) {
+      return false;
+    }
+    hostname = segment.slice(0, colonIndex);
+    const portStr = segment.slice(colonIndex + 1);
+    if (!hostname || parsePort(portStr) === null) {
+      return false;
+    }
+  }
+
+  if (/^\d+(?:\.\d+)*$/.test(hostname)) {
+    return !isSrv && net.isIPv4(hostname);
+  }
+
+  return isValidDnsHostname(hostname);
+}
+
+function validateMongoDbUri(rawValue) {
+  const value = String(rawValue).trim();
+
+  if (/\s/.test(value)) {
+    throw new ConfigurationError('MONGODB_URI must not contain whitespace.');
+  }
+
+  const isSrv = value.startsWith('mongodb+srv://');
+  const isStandard = value.startsWith('mongodb://');
+  if (!isSrv && !isStandard) {
+    throw new ConfigurationError('MONGODB_URI must start with "mongodb://" or "mongodb+srv://".');
+  }
+
+  const schemeLength = isSrv ? 'mongodb+srv://'.length : 'mongodb://'.length;
+  const remainder = value.slice(schemeLength);
+
+  if (!remainder || remainder.includes('#')) {
+    throw new ConfigurationError('MONGODB_URI is malformed.');
+  }
+
+  const authorityEndIndex = remainder.search(/[/?]/);
+  const authority = authorityEndIndex === -1 ? remainder : remainder.slice(0, authorityEndIndex);
+
+  if (!authority) {
+    throw new ConfigurationError('MONGODB_URI must include a valid host.');
+  }
+
+  let hostsPart = authority;
+  const atIndex = authority.lastIndexOf('@');
+  if (atIndex !== -1) {
+    if (authority.indexOf('@') !== atIndex) {
+      throw new ConfigurationError('MONGODB_URI contains invalid credentials formatting.');
+    }
+    const userInfo = authority.slice(0, atIndex);
+    hostsPart = authority.slice(atIndex + 1);
+
+    if (!userInfo || userInfo.startsWith(':')) {
+      throw new ConfigurationError('MONGODB_URI contains malformed credentials.');
+    }
+
+    const credColonIndex = userInfo.indexOf(':');
+    if (credColonIndex !== -1) {
+      if (userInfo.indexOf(':', credColonIndex + 1) !== -1 || userInfo.endsWith(':')) {
+        throw new ConfigurationError('MONGODB_URI contains malformed credentials.');
+      }
+    }
+  }
+
+  if (!hostsPart) {
+    throw new ConfigurationError('MONGODB_URI must include a valid host.');
+  }
+
+  const hosts = hostsPart.split(',');
+  if (isSrv && hosts.length !== 1) {
+    throw new ConfigurationError('mongodb+srv:// MONGODB_URI must specify a single hostname.');
+  }
+
+  for (const host of hosts) {
+    if (!validateHostPortSegment(host, { allowPort: !isSrv, isSrv })) {
+      throw new ConfigurationError(
+        isSrv
+          ? 'MONGODB_URI contains an invalid SRV hostname or disallowed port.'
+          : 'MONGODB_URI contains an invalid host or port.',
+      );
+    }
+  }
+
+  return value;
+}
+
 function validateJwtSecret(jwtSecret, nodeEnv) {
   if (/\s/.test(jwtSecret)) {
     return 'JWT_SECRET must not contain whitespace.';
@@ -157,9 +308,11 @@ export function loadEnv(rawEnv = process.env, { loadDotenv = false } = {}) {
     errors.push(err.message);
   }
 
-  const mongodbUri = String(rawEnv.MONGODB_URI).trim();
-  if (!mongodbUri.startsWith('mongodb://') && !mongodbUri.startsWith('mongodb+srv://')) {
-    errors.push('MONGODB_URI must start with "mongodb://" or "mongodb+srv://".');
+  let mongodbUri;
+  try {
+    mongodbUri = validateMongoDbUri(rawEnv.MONGODB_URI);
+  } catch (err) {
+    errors.push(err.message);
   }
 
   const jwtSecret = String(rawEnv.JWT_SECRET).trim();

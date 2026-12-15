@@ -37,6 +37,74 @@ describe('Backend Environment Validation', () => {
     );
   });
 
+  it('accepts valid local, Docker service, IPv4, IPv6, replica-set, and MongoDB Atlas URIs', () => {
+    const validUris = [
+      'mongodb://localhost:27017/skin_lesion_agent',
+      'mongodb://127.0.0.1:27017/skin_lesion_agent',
+      'mongodb://dev_user:dev_pass@mongodb:27017/skin_lesion_agent?authSource=admin',
+      'mongodb://auth_user@mongodb:27017/skin_lesion_agent?authMechanism=MONGODB-X509',
+      'mongodb+srv://atlas_user:atlas_pass@cluster0.abcde.mongodb.net/skin_lesion_agent?retryWrites=true&w=majority',
+      'mongodb+srv://atlas_user:atlas_pass@cluster0.abcde.mongodb.net/?appName=Cluster0',
+      'mongodb://host1:27017,host2:27017/skin_lesion_agent?replicaSet=rs0',
+      'mongodb://10.0.0.1:27017,10.0.0.2:27018/skin_lesion_agent?replicaSet=rs0',
+      'mongodb://[::1]:27017/skin_lesion_agent',
+      'mongodb://[2001:db8::1]/skin_lesion_agent',
+    ];
+
+    for (const uri of validUris) {
+      const env = loadEnv({ ...VALID_BASE_ENV, MONGODB_URI: uri });
+      assert.equal(env.mongodbUri, uri);
+    }
+  });
+
+  it('rejects malformed MongoDB URIs without leaking credentials in error messages', () => {
+    const malformedUris = [
+      'mongodb://',
+      'mongodb+srv://',
+      'mongodb:///skin_lesion_agent',
+      'mongodb://user:superSecret123@/skin_lesion_agent',
+      'mongodb://:superSecret123@localhost:27017/db',
+      'mongodb://user:@localhost:27017/db',
+      'mongodb://user:super:Secret123@localhost:27017/db',
+      'mongodb://@localhost:27017/db',
+      'mongodb://user@extra@localhost:27017/db',
+      'mongodb+srv://user:superSecret123@cluster0.mongodb.net:27017/db',
+      'mongodb+srv://cluster1.mongodb.net,cluster2.mongodb.net/db',
+      'mongodb+srv://127.0.0.1/db',
+      'mongodb+srv://[::1]/db',
+      'mongodb://[not-ipv6]:27017/db',
+      'mongodb://[2001::1::1]:27017/db',
+      'mongodb://[::1/db',
+      'mongodb://::1/db',
+      'mongodb://host]:27017/db',
+      'mongodb://[[::1]]:27017/db',
+      'mongodb://999.1.1.1:27017/db',
+      'mongodb://1.2.3.4.5:27017/db',
+      'mongodb://host..name:27017/db',
+      'mongodb://-badhost:27017/db',
+      'mongodb://localhost:0/db',
+      'mongodb://localhost:99999/db',
+      'mongodb://localhost:abc/db',
+      'mongodb://localhost:/db',
+      'mongodb://host1:27017,/db',
+      'mongodb://local host:27017/db',
+      'mongodb://user:superSecret123@localhost:27017/db#fragment',
+    ];
+
+    for (const uri of malformedUris) {
+      assert.throws(
+        () => loadEnv({ ...VALID_BASE_ENV, MONGODB_URI: uri }),
+        (err) => {
+          assert.ok(err instanceof ConfigurationError);
+          assert.equal(err.message.includes('superSecret123'), false);
+          assert.equal(err.message.includes(uri), false);
+          return true;
+        },
+        `Expected malformed MONGODB_URI "${uri}" to be rejected`,
+      );
+    }
+  });
+
   it('rejects weak, placeholder, or low-entropy JWT_SECRET in production without leaking secret', () => {
     const lowEntropy = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     assert.throws(

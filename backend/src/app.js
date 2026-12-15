@@ -11,7 +11,12 @@ import { sanitizeRequest } from './middleware/sanitize.js';
 import { createApiRouter } from './routes/index.js';
 import { createLogger } from './utils/logger.js';
 
-export function createApp({ env, logger = createLogger({ level: env.logLevel }), rateLimiter } = {}) {
+export function createApp({
+  env,
+  logger = createLogger({ level: env.logLevel }),
+  rateLimiter,
+  healthDeps,
+} = {}) {
   const app = express();
 
   app.disable('x-powered-by');
@@ -55,7 +60,7 @@ export function createApp({ env, logger = createLogger({ level: env.logLevel }),
   app.use('/api', apiRateLimiter);
 
   // 7. Application routes
-  app.use('/api', createApiRouter(env));
+  app.use('/api', createApiRouter(env, { health: healthDeps }));
 
   // 8. 404 & centralized error handling
   app.use(notFoundHandler);

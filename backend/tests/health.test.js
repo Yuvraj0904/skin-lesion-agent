@@ -37,13 +37,165 @@ describe('Backend Health, Security & Validation', () => {
     assert.equal(response.body.success, true);
     assert.equal(response.body.data.service, 'backend');
     assert.equal(response.body.data.environment, 'test');
+    assert.equal(response.body.data.status, 'degraded');
+    assert.deepEqual(response.body.data.checks, { liveness: 'ok', readiness: 'unavailable' });
     assert.equal(typeof response.body.data.uptimeSeconds, 'number');
     assert.equal(response.body.data.dependencies.mongodb.status, 'disconnected');
+    assert.equal(response.body.data.dependencies.mongodb.connected, false);
 
     assert.equal(response.headers['x-content-type-options'], 'nosniff');
     assert.equal(response.headers['x-powered-by'], undefined);
     assert.ok(response.headers['content-security-policy']);
     assert.ok(response.headers['x-request-id']);
+  });
+
+  it('reports healthy status and 200 readiness when MongoDB is connected', async () => {
+    const env = createTestEnv();
+    const app = createApp({
+      env,
+      logger: silentLogger,
+      healthDeps: {
+        checkDbReadiness: async () => ({
+          readyState: 1,
+          status: 'connected',
+          connected: true,
+          ready: true,
+        }),
+      },
+    });
+
+    const healthResponse = await request(app).get('/api/health').expect(200);
+    assert.equal(healthResponse.body.success, true);
+    assert.equal(healthResponse.body.data.status, 'ok');
+    assert.deepEqual(healthResponse.body.data.checks, { liveness: 'ok', readiness: 'ready' });
+    assert.deepEqual(healthResponse.body.data.dependencies.mongodb, {
+      status: 'connected',
+      connected: true,
+    });
+
+    const readyResponse = await request(app).get('/api/health/ready').expect(200);
+    assert.equal(readyResponse.body.success, true);
+    assert.equal(readyResponse.body.data.status, 'ready');
+    assert.equal(readyResponse.body.data.ready, true);
+  });
+
+  it('distinguishes liveness (200) from readiness (503) when MongoDB is unavailable', async () => {
+    const env = createTestEnv();
+    const app = createApp({
+      env,
+      logger: silentLogger,
+      healthDeps: {
+        checkDbReadiness: async () => ({
+          readyState: 0,
+          status: 'disconnected',
+          connected: false,
+          ready: false,
+        }),
+      },
+    });
+
+    const liveResponse = await request(app).get('/api/health/live').expect(200);
+    assert.equal(liveResponse.body.success, true);
+    assert.equal(liveResponse.body.data.status, 'ok');
+
+    const readyResponse = await request(app).get('/api/health/ready').expect(503);
+    assert.equal(readyResponse.body.success, false);
+    assert.equal(readyResponse.body.data.status, 'unavailable');
+    assert.equal(readyResponse.body.data.ready, false);
+    assert.equal(readyResponse.body.data.dependencies.mongodb.connected, false);
+    assert.equal(JSON.stringify(readyResponse.body).includes('mongodb://'), false);
+    assert.equal(JSON.stringify(readyResponse.body).includes('stack'), false);
+
+    await request(app).get('/api/health/live?unexpected=1').expect(400);
+    await request(app).get('/api/health/ready?unexpected=1').expect(400);
+  });
+
+  it('keeps liveness 200 and fails readiness 503 safely when checkDbReadiness rejects with sensitive details', async () => {
+    const env = createTestEnv();
+    const secretUri = 'mongodb+srv://admin:HealthSecret99@cluster0.mongodb.net/skin_lesion_agent';
+    const logged = [];
+    const spyLogger = {
+      debug() {},
+      info(msg, meta) {
+        logged.push({ msg, meta });
+      },
+      warn(msg, meta) {
+        logged.push({ msg, meta });
+      },
+      error(msg, meta) {
+        logged.push({ msg, meta });
+      },
+    };
+
+    const app = createApp({
+      env,
+      logger: spyLogger,
+      healthDeps: {
+        checkDbReadiness: async () => {
+          throw new Error(`Driver check failed for ${secretUri}`);
+        },
+      },
+    });
+
+    const liveResponse = await request(app).get('/api/health/live').expect(200);
+    assert.equal(liveResponse.body.success, true);
+    assert.equal(liveResponse.body.data.status, 'ok');
+
+    const readyResponse = await request(app).get('/api/health/ready').expect(503);
+    assert.equal(readyResponse.body.success, false);
+    assert.equal(readyResponse.body.data.status, 'unavailable');
+    assert.equal(readyResponse.body.data.ready, false);
+    assert.equal(readyResponse.body.data.dependencies.mongodb.status, 'unavailable');
+    assert.equal(readyResponse.body.data.dependencies.mongodb.connected, false);
+
+    const healthResponse = await request(app).get('/api/health').expect(200);
+    assert.equal(healthResponse.body.data.status, 'degraded');
+    assert.deepEqual(healthResponse.body.data.checks, { liveness: 'ok', readiness: 'unavailable' });
+
+    const serializedResponses = JSON.stringify([
+      liveResponse.body,
+      readyResponse.body,
+      healthResponse.body,
+    ]);
+    assert.equal(serializedResponses.includes('HealthSecret99'), false);
+    assert.equal(serializedResponses.includes('mongodb+srv://'), false);
+    assert.equal(serializedResponses.includes('stack'), false);
+    assert.equal(JSON.stringify(logged).includes('HealthSecret99'), false);
+  });
+
+  it('returns 503 on GET /api/health/ready when dependency result is inconsistent or malformed', async () => {
+    const env = createTestEnv();
+
+    const inconsistentCases = [
+      { status: 'connected', connected: false, ready: true },
+      { status: 'connected', ready: true },
+      { status: 'connected', connected: true, ready: 'true' },
+      null,
+    ];
+
+    for (const malformedResult of inconsistentCases) {
+      const app = createApp({
+        env,
+        logger: silentLogger,
+        healthDeps: {
+          checkDbReadiness: async () => malformedResult,
+        },
+      });
+
+      const readyResponse = await request(app).get('/api/health/ready').expect(503);
+      assert.equal(readyResponse.body.success, false);
+      assert.equal(readyResponse.body.data.status, 'unavailable');
+      assert.equal(readyResponse.body.data.ready, false);
+      assert.equal(readyResponse.body.data.dependencies.mongodb.status, 'unavailable');
+      assert.equal(readyResponse.body.data.dependencies.mongodb.connected, false);
+
+      const healthResponse = await request(app).get('/api/health').expect(200);
+      assert.equal(healthResponse.body.data.status, 'degraded');
+      assert.deepEqual(healthResponse.body.data.checks, {
+        liveness: 'ok',
+        readiness: 'unavailable',
+      });
+    }
   });
 
   it('rejects unexpected and operator query parameters on GET /api/health', async () => {
