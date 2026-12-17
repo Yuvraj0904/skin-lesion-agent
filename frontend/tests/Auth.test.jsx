@@ -175,6 +175,19 @@ describe('Frontend Authentication Integration (Phase 2.7)', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Sign In/i })).toBeInTheDocument();
     });
+
+    // Logging in from the redirected /login page navigates to the preserved /dashboard destination
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: 'alice.smith@example.com' },
+    });
+    fireEvent.change(screen.getByLabelText(/Password/i), {
+      target: { value: 'ValidPassword123!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Sign In$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Welcome, Dr\. Alice Smith/i })).toBeInTheDocument();
+    });
   });
 
   it('handles HTTP 500 and network failures during session check separately from 401 and allows retry', async () => {
@@ -448,7 +461,7 @@ describe('Frontend Authentication Integration (Phase 2.7)', () => {
     expect(screen.queryByRole('link', { name: /Dashboard/i })).not.toBeInTheDocument();
   });
 
-  it('redirects already-authenticated users away from login/register, handles 409 conflicts, and enforces AuthProvider boundary', async () => {
+  it('redirects already-authenticated users away from login, handles 409 conflicts, and enforces AuthProvider boundary', async () => {
     function OutsideConsumer() {
       useAuth();
       return null;
@@ -458,11 +471,13 @@ describe('Frontend Authentication Integration (Phase 2.7)', () => {
     const authenticatedApi = createMockAuthApi({
       getCurrentUser: vi.fn().mockResolvedValue(createSampleUser()),
     });
-    renderWithRouter(authenticatedApi, [ROUTES.LOGIN]);
+    const loginView = renderWithRouter(authenticatedApi, [ROUTES.LOGIN]);
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Welcome, Dr\. Alice Smith/i })).toBeInTheDocument();
     });
+    expect(screen.getByRole('link', { name: /^Dashboard$/i })).toHaveAttribute('aria-current', 'page');
+    loginView.unmount();
 
     const conflictApi = createMockAuthApi({
       register: vi
@@ -487,6 +502,22 @@ describe('Frontend Authentication Integration (Phase 2.7)', () => {
         'An account with this email address already exists.',
       );
     });
+  });
+
+  it('redirects already-authenticated users visiting /register to /dashboard', async () => {
+    const authenticatedApi = createMockAuthApi({
+      getCurrentUser: vi.fn().mockResolvedValue(createSampleUser()),
+    });
+
+    renderWithRouter(authenticatedApi, [ROUTES.REGISTER]);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Welcome, Dr\. Alice Smith/i })).toBeInTheDocument();
+    });
+
+    expect(screen.getByRole('link', { name: /^Dashboard$/i })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('alice.smith@example.com')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Create Account/i })).not.toBeInTheDocument();
   });
 
   it('keeps public overview and system health pages accessible when unauthenticated', async () => {
