@@ -12,7 +12,7 @@ export function validateRequest(validators = {}) {
       errors.push(...validators.params(req.params));
     }
     if (validators.body) {
-      errors.push(...validators.body(req.body));
+      errors.push(...validators.body(req.body, req));
     }
 
     if (errors.length > 0) {

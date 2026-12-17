@@ -52,6 +52,7 @@ export function hasDisallowedKeys(value) {
 
 export function sanitizeRequest(req, _res, next) {
   if (req.body && typeof req.body === 'object') {
+    req.bodyHadDisallowedKeys = hasDisallowedKeys(req.body);
     req.body = sanitizeValue(req.body);
   }
 

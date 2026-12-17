@@ -27,6 +27,26 @@ const DOMAIN_LABEL_REGEX = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
 const TLD_REGEX = /^(?:[a-zA-Z]{2,}|xn--[a-zA-Z0-9-]+)$/;
 
 /**
+ * Normalize an email string consistently with the User schema.
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function normalizeEmail(value) {
+  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+}
+
+/**
+ * Check whether a string contains ASCII control characters.
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function hasControlChars(value) {
+  return typeof value === 'string' && CONTROL_CHARS_REGEX.test(value);
+}
+
+/**
  * Validate normalized email addresses without risking catastrophic backtracking.
  *
  * @param {unknown} value
@@ -123,7 +143,7 @@ export const userSchema = new mongoose.Schema(
       ],
       validate: {
         validator(value) {
-          return typeof value === 'string' && !CONTROL_CHARS_REGEX.test(value);
+          return typeof value === 'string' && !hasControlChars(value);
         },
         message: 'Name must contain valid non-control characters.',
       },

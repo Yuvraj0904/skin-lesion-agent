@@ -16,6 +16,7 @@ export function createApp({
   logger = createLogger({ level: env.logLevel }),
   rateLimiter,
   healthDeps,
+  authDeps,
 } = {}) {
   const app = express();
 
@@ -60,7 +61,7 @@ export function createApp({
   app.use('/api', apiRateLimiter);
 
   // 7. Application routes
-  app.use('/api', createApiRouter(env, { health: healthDeps }));
+  app.use('/api', createApiRouter(env, { health: healthDeps, auth: authDeps }));
 
   // 8. 404 & centralized error handling
   app.use(notFoundHandler);
