@@ -7,6 +7,7 @@ import {
 
 const ALLOWED_REGISTER_FIELDS = new Set(['name', 'email', 'password']);
 const ALLOWED_LOGIN_FIELDS = new Set(['email', 'password']);
+const ALLOWED_LOGOUT_FIELDS = new Set();
 
 function buildBodyError(field, message) {
   return {
@@ -212,5 +213,23 @@ export function validateLoginBody(body, req = undefined) {
     errors.push(passwordError);
   }
 
+  return errors;
+}
+
+/**
+ * Validate POST /api/auth/logout payload (allows empty body/{}, rejects unexpected fields/operators).
+ *
+ * @param {unknown} body
+ * @param {{ bodyHadDisallowedKeys?: boolean }} [req]
+ * @returns {Array<{ location: string, field: string, message: string }>}
+ */
+export function validateLogoutBody(body, req = undefined) {
+  if (body === undefined) {
+    return req?.bodyHadDisallowedKeys
+      ? [buildBodyError('body', 'Request body contains prohibited operator or prototype keys.')]
+      : [];
+  }
+
+  const { errors } = validateBodyEnvelope(body, req, ALLOWED_LOGOUT_FIELDS);
   return errors;
 }

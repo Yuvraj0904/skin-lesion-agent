@@ -1,8 +1,12 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Layout } from '../components/Layout.jsx';
+import { ProtectedRoute } from '../components/ProtectedRoute.jsx';
 import { ROUTES } from '../constants/routes.js';
+import { DashboardPage } from '../pages/DashboardPage.jsx';
 import { HomePage } from '../pages/HomePage.jsx';
+import { LoginPage } from '../pages/LoginPage.jsx';
 import { NotFoundPage } from '../pages/NotFoundPage.jsx';
+import { RegisterPage } from '../pages/RegisterPage.jsx';
 import { SystemStatusPage } from '../pages/SystemStatusPage.jsx';
 
 export function AppRoutes() {
@@ -11,6 +15,13 @@ export function AppRoutes() {
       <Route element={<Layout />}>
         <Route path={ROUTES.HOME} element={<HomePage />} />
         <Route path={ROUTES.STATUS} element={<SystemStatusPage />} />
+        <Route path={ROUTES.LOGIN} element={<LoginPage />} />
+        <Route path={ROUTES.REGISTER} element={<RegisterPage />} />
+
+        <Route element={<ProtectedRoute />}>
+          <Route path={ROUTES.DASHBOARD} element={<DashboardPage />} />
+        </Route>
+
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

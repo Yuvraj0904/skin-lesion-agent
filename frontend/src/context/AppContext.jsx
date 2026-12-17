@@ -1,17 +1,22 @@
 import { createContext, useContext, useMemo } from 'react';
+import { AuthProvider } from './AuthContext.jsx';
 
 const AppContext = createContext(null);
 
-export function AppProvider({ children }) {
+export function AppProvider({ children, authApi }) {
   const value = useMemo(
     () => ({
       appName: 'DermaGuard AI',
-      phase: 'Phase 1 — Foundation',
+      phase: 'Phase 2 — Authentication & Access Control',
     }),
     [],
   );
 
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  return (
+    <AppContext.Provider value={value}>
+      <AuthProvider authApi={authApi}>{children}</AuthProvider>
+    </AppContext.Provider>
+  );
 }
 
 export function useAppContext() {

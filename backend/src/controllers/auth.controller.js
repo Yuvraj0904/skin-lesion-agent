@@ -1,5 +1,9 @@
 import { HTTP_STATUS } from '../constants/httpStatus.js';
-import { AUTH_COOKIE_NAME, buildAuthCookieOptions } from '../constants/security.js';
+import {
+  AUTH_COOKIE_NAME,
+  buildAuthCookieOptions,
+  buildClearAuthCookieOptions,
+} from '../constants/security.js';
 import { loginUser, registerUser } from '../services/auth.service.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
@@ -50,6 +54,17 @@ export function createAuthController(env, authDeps = {}) {
           statusCode: HTTP_STATUS.OK,
           message: 'Authenticated user retrieved successfully.',
           data: { user: req.user },
+        }),
+      );
+    }),
+
+    logout: asyncHandler(async (_req, res) => {
+      res.clearCookie(AUTH_COOKIE_NAME, buildClearAuthCookieOptions(env));
+      res.status(HTTP_STATUS.OK).json(
+        new ApiResponse({
+          statusCode: HTTP_STATUS.OK,
+          message: 'User logged out successfully.',
+          data: null,
         }),
       );
     }),

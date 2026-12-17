@@ -1,9 +1,12 @@
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { ROUTES } from '../constants/routes.js';
 import { useAppContext } from '../context/AppContext.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 
 export function Layout() {
   const { appName, phase } = useAppContext();
+  const { isAuthenticated, isLoading, isLoggingOut, logout, user } = useAuth();
+  const navigate = useNavigate();
 
   const navLinkClass = ({ isActive }) =>
     `rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
@@ -12,10 +15,15 @@ export function Layout() {
         : 'text-slate-300 hover:bg-slate-800 hover:text-white'
     }`;
 
+  async function handleLogout() {
+    await logout();
+    navigate(ROUTES.LOGIN, { replace: true });
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-950 text-slate-100">
       <header className="border-b border-slate-800 bg-slate-900/70 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-6 py-4">
           <Link to={ROUTES.HOME} className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30">
               DG
@@ -26,13 +34,43 @@ export function Layout() {
             </div>
           </Link>
 
-          <nav className="flex items-center gap-2" aria-label="Main navigation">
+          <nav className="flex flex-wrap items-center gap-2" aria-label="Main navigation">
             <NavLink to={ROUTES.HOME} className={navLinkClass} end>
               Overview
             </NavLink>
             <NavLink to={ROUTES.STATUS} className={navLinkClass}>
               System Health
             </NavLink>
+
+            {isAuthenticated ? (
+              <>
+                <NavLink to={ROUTES.DASHBOARD} className={navLinkClass}>
+                  Dashboard
+                </NavLink>
+                <span className="hidden px-2 text-xs text-slate-400 sm:inline">
+                  {user?.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  disabled={isLoggingOut}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm font-medium text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isLoggingOut ? 'Signing out...' : 'Sign Out'}
+                </button>
+              </>
+            ) : !isLoading ? (
+              <>
+                <NavLink to={ROUTES.LOGIN} className={navLinkClass}>
+                  Sign In
+                </NavLink>
+                <NavLink to={ROUTES.REGISTER} className={navLinkClass}>
+                  Register
+                </NavLink>
+              </>
+            ) : (
+              <span className="px-3 py-1.5 text-xs text-slate-400">Checking session...</span>
+            )}
           </nav>
         </div>
       </header>

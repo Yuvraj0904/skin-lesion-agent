@@ -31,7 +31,7 @@ export const AUTH_COOKIE_NAME = 'auth_token';
 
 const VALID_AUTH_COOKIE_SAME_SITE = new Set(['strict', 'lax', 'none']);
 
-export function buildAuthCookieOptions(env) {
+function buildBaseAuthCookieOptions(env) {
   if (!env || typeof env !== 'object' || !env.cookie || typeof env.cookie !== 'object') {
     throw new Error('Cookie configuration is missing.');
   }
@@ -45,6 +45,22 @@ export function buildAuthCookieOptions(env) {
     throw new Error('Cookie secure configuration must be a boolean.');
   }
 
+  const secure = Boolean(env.isProduction) || env.cookie.secure;
+  if (sameSite === 'none' && !secure) {
+    throw new Error('Cookie secure must be true when sameSite is "none".');
+  }
+
+  return {
+    httpOnly: true,
+    secure,
+    sameSite,
+    path: '/',
+  };
+}
+
+export function buildAuthCookieOptions(env) {
+  const baseOptions = buildBaseAuthCookieOptions(env);
+
   if (
     typeof env.cookie.maxAgeMs !== 'number' ||
     !Number.isInteger(env.cookie.maxAgeMs) ||
@@ -53,16 +69,13 @@ export function buildAuthCookieOptions(env) {
     throw new Error('Cookie maxAgeMs configuration is invalid.');
   }
 
-  const secure = Boolean(env.isProduction) || env.cookie.secure;
-  if (sameSite === 'none' && !secure) {
-    throw new Error('Cookie secure must be true when sameSite is "none".');
-  }
-
   return Object.freeze({
-    httpOnly: true,
-    secure,
-    sameSite,
+    ...baseOptions,
     maxAge: env.cookie.maxAgeMs,
-    path: '/',
   });
+}
+
+export function buildClearAuthCookieOptions(env) {
+  // Omit maxAge and expires so Express res.clearCookie() sets Expires=Thu, 01 Jan 1970 00:00:00 GMT.
+  return Object.freeze(buildBaseAuthCookieOptions(env));
 }

@@ -1,9 +1,16 @@
 import { Router } from 'express';
 import { createAuthController } from '../controllers/auth.controller.js';
 import { createAuthenticate } from '../middleware/authenticate.js';
-import { createStrictRateLimiter } from '../middleware/rateLimiter.js';
+import {
+  createGeneralRateLimiter,
+  createStrictRateLimiter,
+} from '../middleware/rateLimiter.js';
 import { validateRequest } from '../middleware/validateRequest.js';
-import { validateLoginBody, validateRegisterBody } from '../validators/auth.validator.js';
+import {
+  validateLoginBody,
+  validateLogoutBody,
+  validateRegisterBody,
+} from '../validators/auth.validator.js';
 import { rejectUnexpectedQueryParams } from '../validators/common.validator.js';
 
 export function createAuthRoutes(env, authDeps = {}) {
@@ -15,6 +22,8 @@ export function createAuthRoutes(env, authDeps = {}) {
     safeAuthDeps.registerRateLimiter ?? safeAuthDeps.rateLimiter ?? createStrictRateLimiter(env);
   const loginRateLimiter =
     safeAuthDeps.loginRateLimiter ?? safeAuthDeps.rateLimiter ?? createStrictRateLimiter(env);
+  const logoutRateLimiter =
+    safeAuthDeps.logoutRateLimiter ?? createGeneralRateLimiter(env);
 
   router.post(
     '/register',
@@ -34,6 +43,16 @@ export function createAuthRoutes(env, authDeps = {}) {
       body: validateLoginBody,
     }),
     authController.login,
+  );
+
+  router.post(
+    '/logout',
+    logoutRateLimiter,
+    validateRequest({
+      query: rejectUnexpectedQueryParams([]),
+      body: validateLogoutBody,
+    }),
+    authController.logout,
   );
 
   router.get(
