@@ -6,6 +6,7 @@ import {
 } from '../models/user.model.js';
 
 const ALLOWED_REGISTER_FIELDS = new Set(['name', 'email', 'password']);
+const ALLOWED_LOGIN_FIELDS = new Set(['email', 'password']);
 
 function buildBodyError(field, message) {
   return {
@@ -13,6 +14,31 @@ function buildBodyError(field, message) {
     field,
     message,
   };
+}
+
+function validateBodyEnvelope(body, req, allowedFields) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return {
+      isObject: false,
+      errors: [buildBodyError('body', 'Request body must be a JSON object.')],
+    };
+  }
+
+  const errors = [];
+
+  if (req?.bodyHadDisallowedKeys || hasDisallowedKeys(body)) {
+    errors.push(
+      buildBodyError('body', 'Request body contains prohibited operator or prototype keys.'),
+    );
+  }
+
+  for (const field of Object.keys(body)) {
+    if (!allowedFields.has(field)) {
+      errors.push(buildBodyError(field, `Unexpected request property "${field}".`));
+    }
+  }
+
+  return { isObject: true, errors };
 }
 
 function validateNameField(rawName) {
@@ -78,7 +104,7 @@ function validateEmailField(rawEmail) {
   return null;
 }
 
-function validatePasswordField(rawPassword) {
+function validateBasePasswordField(rawPassword) {
   if (rawPassword === undefined || rawPassword === null) {
     return buildBodyError('password', 'Password is required.');
   }
@@ -97,6 +123,15 @@ function validatePasswordField(rawPassword) {
 
   if (rawPassword.includes('\0')) {
     return buildBodyError('password', 'Password must not contain null bytes.');
+  }
+
+  return null;
+}
+
+function validatePasswordField(rawPassword) {
+  const baseError = validateBasePasswordField(rawPassword);
+  if (baseError) {
+    return baseError;
   }
 
   if (rawPassword.length < USER_CONSTRAINTS.PASSWORD_MIN_LENGTH) {
@@ -131,22 +166,9 @@ function validatePasswordField(rawPassword) {
  * @returns {Array<{ location: string, field: string, message: string }>}
  */
 export function validateRegisterBody(body, req = undefined) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return [buildBodyError('body', 'Request body must be a JSON object.')];
-  }
-
-  const errors = [];
-
-  if (req?.bodyHadDisallowedKeys || hasDisallowedKeys(body)) {
-    errors.push(
-      buildBodyError('body', 'Request body contains prohibited operator or prototype keys.'),
-    );
-  }
-
-  for (const field of Object.keys(body)) {
-    if (!ALLOWED_REGISTER_FIELDS.has(field)) {
-      errors.push(buildBodyError(field, `Unexpected request property "${field}".`));
-    }
+  const { isObject, errors } = validateBodyEnvelope(body, req, ALLOWED_REGISTER_FIELDS);
+  if (!isObject) {
+    return errors;
   }
 
   const nameError = validateNameField(body.name);
@@ -160,6 +182,32 @@ export function validateRegisterBody(body, req = undefined) {
   }
 
   const passwordError = validatePasswordField(body.password);
+  if (passwordError) {
+    errors.push(passwordError);
+  }
+
+  return errors;
+}
+
+/**
+ * Validate POST /api/auth/login JSON payload before any database operation.
+ *
+ * @param {unknown} body
+ * @param {{ bodyHadDisallowedKeys?: boolean }} [req]
+ * @returns {Array<{ location: string, field: string, message: string }>}
+ */
+export function validateLoginBody(body, req = undefined) {
+  const { isObject, errors } = validateBodyEnvelope(body, req, ALLOWED_LOGIN_FIELDS);
+  if (!isObject) {
+    return errors;
+  }
+
+  const emailError = validateEmailField(body.email);
+  if (emailError) {
+    errors.push(emailError);
+  }
+
+  const passwordError = validateBasePasswordField(body.password);
   if (passwordError) {
     errors.push(passwordError);
   }
