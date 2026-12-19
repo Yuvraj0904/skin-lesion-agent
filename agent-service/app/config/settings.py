@@ -9,7 +9,15 @@ from typing import Literal
 from urllib.parse import urlparse
 
 from dotenv import dotenv_values
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 PLACEHOLDER_GEMINI_KEYS = frozenset({"your_gemini_api_key_here", "changeme", "placeholder"})
 ALLOWED_ENVIRONMENTS = frozenset({"development", "test", "production"})
@@ -57,10 +65,29 @@ class Settings(BaseModel):
     storage_local_dir: str = Field(..., min_length=1)
 
     max_upload_size_mb: int = Field(default=10, ge=1, le=50)
+    max_multipart_overhead_bytes: int = Field(default=65536, ge=0, le=1048576)
     request_timeout_seconds: int = Field(default=30, ge=1, le=300)
     rate_limit_requests_per_minute: int = Field(default=60, ge=1, le=10000)
     rate_limit_max_clients: int = Field(default=10000, ge=10, le=100000)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    # Centralized image-processing limits and bounded worker pool
+    image_min_dimension: int = Field(default=16, ge=1, le=512)
+    image_max_dimension: int = Field(default=4096, ge=64, le=16384)
+    image_max_pixels: int = Field(default=16_000_000, ge=4096, le=100_000_000)
+    image_preprocess_max_dimension: int = Field(default=1024, ge=64, le=4096)
+    image_processing_max_workers: int = Field(default=2, ge=1, le=16)
+    image_processing_max_queue: int = Field(default=4, ge=0, le=64)
+
+    # Configurable computational quality heuristics (not clinically validated thresholds)
+    image_blur_threshold: float = Field(default=100.0, gt=0)
+    image_blur_warning_threshold: float = Field(default=200.0, gt=0)
+    image_brightness_dark_threshold: float = Field(default=55.0, ge=0, lt=255)
+    image_brightness_bright_threshold: float = Field(default=205.0, gt=0, le=255)
+    image_underexposed_ratio_threshold: float = Field(default=0.15, gt=0, le=1.0)
+    image_overexposed_ratio_threshold: float = Field(default=0.15, gt=0, le=1.0)
+    image_illumination_std_threshold: float = Field(default=35.0, gt=0)
+    image_illumination_range_threshold: float = Field(default=85.0, gt=0)
 
     @field_validator("gemini_api_key")
     @classmethod
@@ -109,6 +136,21 @@ class Settings(BaseModel):
             raise ValueError(f"ENVIRONMENT must be one of {sorted(ALLOWED_ENVIRONMENTS)}.")
         return normalized
 
+    @model_validator(mode="after")
+    def validate_image_setting_invariants(self) -> Settings:
+        if self.image_min_dimension > self.image_max_dimension:
+            raise ValueError("IMAGE_MIN_DIMENSION must be less than or equal to IMAGE_MAX_DIMENSION.")
+        if self.image_blur_threshold > self.image_blur_warning_threshold:
+            raise ValueError(
+                "IMAGE_BLUR_THRESHOLD must be less than or equal to IMAGE_BLUR_WARNING_THRESHOLD."
+            )
+        if self.image_brightness_dark_threshold >= self.image_brightness_bright_threshold:
+            raise ValueError(
+                "IMAGE_BRIGHTNESS_DARK_THRESHOLD must be strictly less than "
+                "IMAGE_BRIGHTNESS_BRIGHT_THRESHOLD."
+            )
+        return self
+
     @property
     def is_production(self) -> bool:
         return self.environment == "production"
@@ -119,8 +161,12 @@ class Settings(BaseModel):
         return bool(raw_key) and raw_key not in PLACEHOLDER_GEMINI_KEYS
 
     @property
-    def max_request_bytes(self) -> int:
+    def max_upload_bytes(self) -> int:
         return self.max_upload_size_mb * 1024 * 1024
+
+    @property
+    def max_request_bytes(self) -> int:
+        return self.max_upload_bytes + self.max_multipart_overhead_bytes
 
 
 def load_settings(

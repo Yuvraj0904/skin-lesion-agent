@@ -1,1 +1,1 @@
-"""Placeholder package for Phase 3+ OpenCV and image analysis tools."""
+"""Reusable OpenCV and NumPy image-processing tools."""

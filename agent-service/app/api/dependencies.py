@@ -8,11 +8,17 @@ from pydantic import ValidationError
 
 from app.config.settings import Settings
 from app.schemas.health import HealthQueryParams
+from app.services.image_processing_service import BoundedImageExecutor
 
 
 def get_app_settings(request: Request) -> Settings:
     """Retrieve validated Settings instance attached to the FastAPI app state."""
     return request.app.state.settings
+
+
+def get_image_executor(request: Request) -> BoundedImageExecutor:
+    """Retrieve the bounded image-processing executor attached to the FastAPI app state."""
+    return request.app.state.image_executor
 
 
 def validate_no_query_params(request: Request) -> None:

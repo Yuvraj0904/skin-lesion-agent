@@ -5,3 +5,6 @@ pydantic-settings==2.16.4
 python-dotenv==1.2.4
 httpx==0.29.0
 pytest==9.2.0
+opencv-python-headless==5.1.0.95
+numpy==2.5.5
+python-multipart==0.0.37

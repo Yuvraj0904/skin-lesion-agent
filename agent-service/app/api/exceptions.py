@@ -9,7 +9,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.middleware import apply_security_headers
 from app.schemas.common import ErrorDetail, ErrorResponse
+from app.tools.image_exceptions import ImageProcessingError
 from app.utils.redaction import sanitize_request_path
 
 logger = logging.getLogger("agent_service.exceptions")
@@ -100,14 +102,48 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
             request_id=request_id,
         )
     )
-    return JSONResponse(
+    response = JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content=body.model_dump(),
     )
+    # Starlette's ServerErrorMiddleware executes outside RequestGuardMiddleware, so attach
+    # baseline security headers and correlation ID directly on unhandled 500 responses.
+    apply_security_headers(response.headers, request_id)
+    return response
+
+
+async def image_processing_exception_handler(
+    request: Request,
+    exc: ImageProcessingError,
+) -> JSONResponse:
+    request_id = _get_request_id(request)
+    safe_path = sanitize_request_path(request.url.path)
+    logger.warning(
+        "Image processing rejected request",
+        extra={
+            "context": {
+                "request_id": request_id,
+                "path": safe_path,
+                "status_code": exc.status_code,
+                "error_code": exc.code,
+            }
+        },
+    )
+
+    body = ErrorResponse(
+        error=ErrorDetail(
+            code=exc.code,
+            message=exc.message,
+            request_id=request_id,
+            details=exc.details,
+        )
+    )
+    return JSONResponse(status_code=exc.status_code, content=body.model_dump())
 
 
 def register_exception_handlers(app: FastAPI) -> None:
     """Attach centralized exception handlers to the FastAPI application."""
+    app.add_exception_handler(ImageProcessingError, image_processing_exception_handler)
     app.add_exception_handler(RequestValidationError, validation_exception_handler)
     app.add_exception_handler(StarletteHTTPException, http_exception_handler)
     app.add_exception_handler(Exception, unhandled_exception_handler)

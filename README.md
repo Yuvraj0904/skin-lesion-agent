@@ -44,7 +44,7 @@ The platform separates user-facing presentation, application security/persistenc
 | :--- | :--- |
 | **Frontend** | React.js 19, Vite 7, Tailwind CSS 4, React Router 7, Axios, Vitest |
 | **Application Backend** | Node.js (ESM), Express 4, Mongoose 9, Helmet, CORS, `express-rate-limit`, `cookie-parser`, `node:test` + Supertest |
-| **Agentic AI Service** | Python 3.12+ (tested on 3.14.7), FastAPI, Pydantic v2, `pydantic-settings`, Uvicorn, Pytest, HTTPX *(LangGraph, Gemini SDK, OpenCV in Phase 3+)* |
+| **Agentic AI Service** | Python 3.12+ (tested on 3.14.7), FastAPI, Pydantic v2, `pydantic-settings`, Uvicorn, OpenCV (`opencv-python-headless`), NumPy, `python-multipart`, Pytest, HTTPX *(LangGraph & Gemini SDK in future phases)* |
 | **Database & Storage** | MongoDB / MongoDB Atlas, local storage abstraction (extensible to object storage) |
 | **Infrastructure** | Docker, Docker Compose, Nginx reverse proxy template |
 
@@ -95,7 +95,7 @@ skin-lesion-agent/
 │   │   ├── config/             # Pydantic Settings & JSON redacting logger
 │   │   ├── schemas/            # Strict Pydantic v2 request/response models
 │   │   ├── services/           # Service layer logic
-│   │   ├── tools/              # OpenCV & analysis tools (Phase 3+)
+│   │   ├── tools/              # OpenCV/NumPy validation, quality, preprocessing, segmentation & feature tools
 │   │   ├── utils/              # Sensitive-data redaction utilities
 │   │   ├── workflows/          # LangGraph orchestration workflows (Phase 3+)
 │   │   └── factory.py          # FastAPI app factory
@@ -252,7 +252,15 @@ docker compose up --build
   - Frontend React + Vite + Tailwind + React Router + Axios foundation with System Health UI
   - Automated unit/integration test suites for all three services
   - Dockerfiles and development `docker-compose.yml`
+- **Completed (Phase 2 — Authentication)**:
+  - User authentication (JWT in HTTP-only cookies, `bcryptjs`), Mongoose user model & MongoDB integration, protected frontend dashboard flows
+- **Completed (Phase 3 — Python Image Processing Module)**:
+  - OpenCV/NumPy image validation (magic bytes, extension/MIME consistency, header dimension/pixel limits, PNG chunk completeness, safe decode)
+  - Computational image-quality assessment (blur, brightness/exposure, 3x3 illumination uniformity)
+  - Aspect-ratio-preserving preprocessing and explicit BGR/RGB handling
+  - Classical border-referenced Lab ΔE + Otsu segmentation and experimental visual feature extraction (pixel units only, no diagnoses/ABCD scores/physical calibration)
+  - FastAPI endpoints: `POST /api/v1/images/quality`, `POST /api/v1/images/preprocess`, `POST /api/v1/images/features` with bounded worker pool and cooperative cancellation
+  - Comprehensive synthetic-image unit and API integration tests (`52 passed`) and `agent-service/README.md`
 - **Pending (Future Phases — Awaiting Approval)**:
-  - Phase 2: User authentication (JWT in HTTP-only cookies, `bcryptjs`), Mongoose models & indexes, protected user routes
-  - Phase 3: Secure image upload/storage abstraction, OpenCV preprocessing, LangGraph + Gemini risk-awareness workflow
-  - Phase 4: Historical report dashboard with pagination, end-to-end tests, production deployment hardening
+  - Backend/frontend integration, secure image storage abstraction, and LangGraph + Gemini risk-awareness workflow
+  - Historical report dashboard with pagination, end-to-end tests, production deployment hardening

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import logging
 
 from fastapi import FastAPI
@@ -10,8 +11,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.exceptions import register_exception_handlers
 from app.api.middleware import InMemoryRateLimitMiddleware, RequestGuardMiddleware
 from app.api.routes.health import router as health_router
+from app.api.routes.images import router as images_router
 from app.config.logging import configure_logging
 from app.config.settings import Settings, get_settings
+from app.services.image_processing_service import BoundedImageExecutor
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -20,6 +23,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     configure_logging(resolved_settings.log_level)
 
     logger = logging.getLogger("agent_service")
+    image_executor = BoundedImageExecutor(
+        max_workers=resolved_settings.image_processing_max_workers,
+        max_queue=resolved_settings.image_processing_max_queue,
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        try:
+            yield
+        finally:
+            image_executor.shutdown()
 
     docs_url = None if resolved_settings.is_production else "/docs"
     redoc_url = None if resolved_settings.is_production else "/redoc"
@@ -31,8 +45,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url=docs_url,
         redoc_url=redoc_url,
         openapi_url=openapi_url,
+        lifespan=lifespan,
     )
     app.state.settings = resolved_settings
+    app.state.image_executor = image_executor
 
     # Middleware execution order (last registered = outermost):
     # CORSMiddleware -> RequestGuardMiddleware (sets request_id, size/timeout, security headers) -> InMemoryRateLimitMiddleware
@@ -56,6 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     register_exception_handlers(app)
     app.include_router(health_router)
+    app.include_router(images_router)
 
     logger.info(
         "Agent service initialized",
