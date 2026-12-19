@@ -201,3 +201,63 @@ Future workflow and backend integration phases can call these endpoints (or impo
 - Gate poor-quality images before expensive downstream processing using `overall_status` and `warnings`.
 - Reuse aspect-preserving preprocessing metadata and `validation.sha256` fingerprints for integrity checks.
 - Consume experimental `segmentation` status and `overall_reliability` flags explicitly so unavailable or `low_confidence` observations are never presented as reliable findings.
+
+---
+
+## 10. Phase 4 — Agentic AI Orchestration (`POST /agent/analyze`)
+
+Phase 4 adds a single central Gemini orchestrator powered by **LangGraph** (`StateGraph` + `ToolNode`) and **LangChain Core** (`langchain-google-genai`), dynamically selecting among **exactly seven specialized tools** at runtime.
+
+### Architecture
+- `app/agents/prompts.py` — centralized, versioned system prompt (`SYSTEM_PROMPT_VERSION = "1.0.0"`).
+- `app/agents/runtime_context.py` — isolated per-request `AgentRuntimeContext` injected via `RunnableConfig` (zero global mutable state; raw image bytes and private records never enter LLM messages or logs).
+- `app/agents/orchestrator.py` — `ChatGoogleGenerativeAI` factory using `GEMINI_API_KEY`/`GEMINI_MODEL` and safe non-leaking error mapping (`MODEL_TIMEOUT`, `MODEL_AUTH_FAILED`, `MODEL_QUOTA_EXCEEDED`, `MODEL_UNAVAILABLE`, `MODEL_EXECUTION_FAILED`).
+- `app/tools/agent_tools.py` — exact 7 registered tools reusing Phase 3 implementations.
+- `app/workflows/state.py` & `app/workflows/lesion_analysis_graph.py` — LangGraph `StateGraph` supporting both `LLM -> tools -> LLM -> ... -> finalize` and direct `LLM -> finalize`, bounded by `AGENT_MAX_TOOL_ITERATIONS` and `AGENT_RECURSION_LIMIT`.
+- `app/services/history_repository.py` — dependency-injected `HistoryRepository` protocol (default `UnavailableHistoryRepository`; Python never connects directly to MongoDB).
+- `app/services/reference_comparison.py` — dependency-injected `ReferenceComparisonProvider` protocol (default `UnavailableReferenceComparisonProvider`; no fabricated datasets or external downloads).
+- `app/services/agent_service.py` — bounded upload reading, upfront image validation before invoking Gemini, and isolated workflow execution.
+- `app/api/routes/agent.py` — internal `POST /agent/analyze` endpoint protected by `X-Internal-Service-Token`.
+
+### Seven Registered Tools
+1. `image_quality_tool` — reuses Phase 3 blur/brightness/illumination checks; sets deterministic `quality_blocked` gate when `overall_status == "poor"`.
+2. `image_preprocessing_tool` — reuses Phase 3 preprocessing metadata without redundant decoding.
+3. `visual_feature_analysis_tool` — reuses Phase 3 segmentation & feature analysis; blocked deterministically if quality is `poor`.
+4. `historical_record_retrieval_tool` — queries `HistoryRepository` using verified `X-Authenticated-User-Id` only (never client-supplied form `user_id`). Returns explicit `unauthenticated` / `unavailable` / `empty` / `available` / `error`.
+5. `lesion_image_comparison_tool` — conditional comparison via `ReferenceComparisonProvider`; returns explicit `unavailable` when no trusted reference dataset is configured.
+6. `safety_validation_tool` — deterministic validator requiring `image_quality_tool` before passing, enforcing reliability/availability truthfulness, and applying the canonical defense-in-depth claim filter (regex filtering is not a semantic guarantee; primary protections are actual tool outputs, deterministic gating, structured schemas, and safe default reporting).
+7. `report_generation_tool` — deterministic Pydantic assembly (`FinalReportSchema`) reusing the exact same canonical narrative validation policy as `safety_validation_tool`.
+
+### Phase 4 Dependencies
+- `langgraph==1.3.5`
+- `langchain-core==1.9.5`
+- `langchain-google-genai==4.6.0`
+
+### Phase 4 Environment Variables
+- `INTERNAL_SERVICE_TOKEN` — required shared secret sent via `X-Internal-Service-Token` (`POST /agent/analyze` fails closed with `503 SERVICE_AUTH_NOT_CONFIGURED` when unset).
+- `AGENT_MAX_TOOL_ITERATIONS` (default `8`, bounds `1..20`).
+- `AGENT_RECURSION_LIMIT` (default `24`, bounds `4..60`).
+- `GEMINI_TIMEOUT_SECONDS` (default `25.0`, bounds `1.0..120.0`).
+- `GEMINI_MAX_RETRIES` (default `1`, bounds `0..3`).
+
+### Endpoint: `POST /agent/analyze`
+Accepts `multipart/form-data`:
+- `file` (required): JPEG, PNG, or WebP image.
+- `analysis_request` (optional, max 1000 chars): natural-language request.
+- `context` (optional): JSON string validated by `AnalysisContextInput` (`extra="forbid"`; rejects spoofed `user_id`).
+
+Headers:
+- `X-Internal-Service-Token` (required; constant-time comparison).
+- `X-Authenticated-User-Id` (optional; trusted only from verified backend caller).
+
+Returns `ApiSuccessResponse[AgentAnalyzeResponseData]` with `request_id`, `completion_status`, `agent_summary`, `prompt_version`, `tools_selected`, `tools_executed`, `tool_execution_history`, structured findings, availability statuses, `safety_validation`, `final_report`, `missing_information`, `warnings`, `iterations`, and `disclaimer`.
+
+Existing Phase 3 endpoints (`/api/v1/images/quality`, `/api/v1/images/preprocess`, `/api/v1/images/features`) remain unchanged.
+
+### Running Optional Live Gemini Tests
+Normal tests mock Gemini and consume zero API quota. To run the opt-in live smoke test:
+
+```powershell
+$env:RUN_LIVE_GEMINI_TESTS="1"
+.\.venv\Scripts\python.exe -m pytest -v tests/test_agent_gemini_live.py
+```

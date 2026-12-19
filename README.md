@@ -44,7 +44,7 @@ The platform separates user-facing presentation, application security/persistenc
 | :--- | :--- |
 | **Frontend** | React.js 19, Vite 7, Tailwind CSS 4, React Router 7, Axios, Vitest |
 | **Application Backend** | Node.js (ESM), Express 4, Mongoose 9, Helmet, CORS, `express-rate-limit`, `cookie-parser`, `node:test` + Supertest |
-| **Agentic AI Service** | Python 3.12+ (tested on 3.14.7), FastAPI, Pydantic v2, `pydantic-settings`, Uvicorn, OpenCV (`opencv-python-headless`), NumPy, `python-multipart`, Pytest, HTTPX *(LangGraph & Gemini SDK in future phases)* |
+| **Agentic AI Service** | Python 3.12+ (tested on 3.14.7), FastAPI, Pydantic v2, `pydantic-settings`, Uvicorn, OpenCV (`opencv-python-headless`), NumPy, `python-multipart`, LangGraph, LangChain Core, `langchain-google-genai` (Gemini API), Pytest, HTTPX |
 | **Database & Storage** | MongoDB / MongoDB Atlas, local storage abstraction (extensible to object storage) |
 | **Infrastructure** | Docker, Docker Compose, Nginx reverse proxy template |
 
@@ -261,6 +261,10 @@ docker compose up --build
   - Classical border-referenced Lab ΔE + Otsu segmentation and experimental visual feature extraction (pixel units only, no diagnoses/ABCD scores/physical calibration)
   - FastAPI endpoints: `POST /api/v1/images/quality`, `POST /api/v1/images/preprocess`, `POST /api/v1/images/features` with bounded worker pool and cooperative cancellation
   - Comprehensive synthetic-image unit and API integration tests (`52 passed`) and `agent-service/README.md`
+- **Completed (Phase 4 — Agentic AI Orchestration)**:
+  - Single central Gemini orchestrator (`ChatGoogleGenerativeAI` via `langchain-google-genai`) built with LangGraph `StateGraph` + `ToolNode` dynamic tool calling
+  - Exactly 7 registered tools reusing Phase 3 implementations (`image_quality_tool`, `image_preprocessing_tool`, `visual_feature_analysis_tool`, `historical_record_retrieval_tool`, `lesion_image_comparison_tool`, `safety_validation_tool`, `report_generation_tool`)
+  - Request-scoped `AgentRuntimeContext` (zero global state; no raw image bytes in LLM messages), dependency-injected `HistoryRepository` and `ReferenceComparisonProvider` boundaries (MongoDB remains backend-only)
+  - Internal `POST /agent/analyze` endpoint protected by `X-Internal-Service-Token` (fails closed when unset) with strict Pydantic v2 schemas and deterministic non-diagnostic safety validation
 - **Pending (Future Phases — Awaiting Approval)**:
-  - Backend/frontend integration, secure image storage abstraction, and LangGraph + Gemini risk-awareness workflow
-  - Historical report dashboard with pagination, end-to-end tests, production deployment hardening
+  - Node.js backend history persistence, authenticated backend-to-agent proxy, and frontend upload/report dashboard

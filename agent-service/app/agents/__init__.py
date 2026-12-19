@@ -1,1 +1,1 @@
-"""Placeholder package for Phase 3+ LangGraph agents."""
+"""Central Gemini orchestrator, prompts, and request-scoped runtime context."""

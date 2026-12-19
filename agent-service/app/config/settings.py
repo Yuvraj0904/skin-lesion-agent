@@ -79,6 +79,13 @@ class Settings(BaseModel):
     image_processing_max_workers: int = Field(default=2, ge=1, le=16)
     image_processing_max_queue: int = Field(default=4, ge=0, le=64)
 
+    # Phase 4 Agentic AI orchestration settings
+    internal_service_token: SecretStr | None = None
+    agent_max_tool_iterations: int = Field(default=8, ge=1, le=20)
+    agent_recursion_limit: int = Field(default=24, ge=4, le=60)
+    gemini_timeout_seconds: float = Field(default=25.0, ge=1.0, le=120.0)
+    gemini_max_retries: int = Field(default=1, ge=0, le=3)
+
     # Configurable computational quality heuristics (not clinically validated thresholds)
     image_blur_threshold: float = Field(default=100.0, gt=0)
     image_blur_warning_threshold: float = Field(default=200.0, gt=0)
@@ -150,6 +157,21 @@ class Settings(BaseModel):
                 "IMAGE_BRIGHTNESS_BRIGHT_THRESHOLD."
             )
         return self
+
+    @field_validator("internal_service_token", mode="before")
+    @classmethod
+    def normalize_internal_service_token(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        cleaned = str(value).strip()
+        return cleaned or None
+
+    @property
+    def is_internal_auth_configured(self) -> bool:
+        if self.internal_service_token is None:
+            return False
+        raw = self.internal_service_token.get_secret_value().strip()
+        return bool(raw)
 
     @property
     def is_production(self) -> bool:
