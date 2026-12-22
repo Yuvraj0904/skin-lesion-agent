@@ -26,6 +26,28 @@ class AnalysisContextInput(BaseModel):
     compare_with_history: bool = False
     compare_with_reference: bool = False
     notes: str | None = Field(default=None, max_length=500)
+    # Phase 5 longitudinal lesion tracking & verification fields
+    lesion_id: str | None = Field(default=None, max_length=128)
+    current_record_id: str | None = Field(default=None, max_length=128)
+    previous_record_id: str | None = Field(default=None, max_length=128)
+    previous_lesion_id: str | None = Field(default=None, max_length=128)
+    current_lesion_id: str | None = Field(default=None, max_length=128)
+    user_confirmed_same_lesion: bool = False
+
+
+class AuthorizedHistoryRecordInput(BaseModel):
+    """Backend-supplied authorized historical record metadata for per-request LangGraph context."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str = Field(..., min_length=1, max_length=128)
+    lesion_id: str = Field(..., min_length=1, max_length=128)
+    record_id: str = Field(..., min_length=1, max_length=128)
+    recorded_at: str = Field(..., min_length=1, max_length=64)
+    summary: str = Field(default="", max_length=500)
+    image_sha256: str | None = Field(default=None, max_length=64)
+    quality_status: str | None = Field(default=None, max_length=32)
+    image_available: bool = True
 
 
 class ToolExecutionRecord(BaseModel):
@@ -46,6 +68,8 @@ class HistoryRecordSchema(BaseModel):
     summary: str
     image_sha256: str | None = None
     quality_status: str | None = None
+    lesion_id: str | None = None
+    image_available: bool = True
 
 
 class HistoryResultSchema(BaseModel):
@@ -55,6 +79,8 @@ class HistoryResultSchema(BaseModel):
     records: list[HistoryRecordSchema] = Field(default_factory=list)
     message: str
     source: str
+    lesion_id: str | None = None
+    rejected_count: int = 0
 
 
 class ReferenceMatchSchema(BaseModel):
@@ -75,6 +101,12 @@ class ComparisonResultSchema(BaseModel):
     matches: list[ReferenceMatchSchema] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
     message: str
+    reliability: Literal["reliable", "limited", "unreliable"] | None = None
+    comparison_id: str | None = None
+    lesion_id: str | None = None
+    previous_record_id: str | None = None
+    current_record_id: str | None = None
+    longitudinal_details: dict[str, Any] | None = None
 
 
 class SafetyValidationSchema(BaseModel):

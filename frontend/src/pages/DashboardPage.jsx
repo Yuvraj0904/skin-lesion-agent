@@ -91,11 +91,30 @@ export function DashboardPage() {
         </dl>
       </section>
 
+      <section className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-white">Historical Lesion Tracking</h2>
+            <p className="mt-1 text-sm text-slate-400">
+              Manage individual lesion records, upload timestamped follow-up photographs, and run
+              explicitly confirmed photographic comparisons.
+            </p>
+          </div>
+          <Link
+            to={ROUTES.LESIONS}
+            className="rounded-xl bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400"
+          >
+            Open Lesion History
+          </Link>
+        </div>
+      </section>
+
       <section className="rounded-2xl border border-slate-800 bg-slate-900/40 p-6">
         <h2 className="text-base font-semibold text-white">Educational Notice</h2>
         <p className="mt-2 text-xs leading-relaxed text-slate-400">
           DermaGuard AI is an educational skin lesion awareness platform and does not provide
-          medical diagnoses. Lesion analysis workflows will be integrated in upcoming phases.
+          medical diagnoses. Photographic comparisons reflect image differences only and never
+          confirm biological change.
         </p>
       </section>
     </div>

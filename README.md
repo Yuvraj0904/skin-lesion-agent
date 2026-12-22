@@ -266,5 +266,36 @@ docker compose up --build
   - Exactly 7 registered tools reusing Phase 3 implementations (`image_quality_tool`, `image_preprocessing_tool`, `visual_feature_analysis_tool`, `historical_record_retrieval_tool`, `lesion_image_comparison_tool`, `safety_validation_tool`, `report_generation_tool`)
   - Request-scoped `AgentRuntimeContext` (zero global state; no raw image bytes in LLM messages), dependency-injected `HistoryRepository` and `ReferenceComparisonProvider` boundaries (MongoDB remains backend-only)
   - Internal `POST /agent/analyze` endpoint protected by `X-Internal-Service-Token` (fails closed when unset) with strict Pydantic v2 schemas and deterministic non-diagnostic safety validation
-- **Pending (Future Phases — Awaiting Approval)**:
-  - Node.js backend history persistence, authenticated backend-to-agent proxy, and frontend upload/report dashboard
+- **Completed (Phase 5 — Historical Lesion Retrieval & Image Comparison)**:
+  - Persistent MongoDB/Mongoose schemas (`Lesion`, `LesionRecord`, `LesionComparison`) with compound owner/lesion unique indexes and immutable timestamped upload history
+  - Owner-scoped local image & comparison-artifact storage (`STORAGE_LOCAL_DIR`, originals written with `flag: 'wx'`, never overwritten, no raw bytes in MongoDB, no raw paths leaked to clients)
+  - Authenticated Node.js APIs (`/api/lesions`, `/api/lesions/:lesionId`, `/api/lesions/:lesionId/records`, `/api/lesions/:lesionId/records/:recordId/image`, `/api/lesions/:lesionId/comparisons`, `/api/lesions/:lesionId/comparisons/:comparisonId`, `/api/lesions/:lesionId/comparisons/:comparisonId/artifacts/:artifactName`)
+  - Python `BackendProvidedHistoryRepository` (zero direct MongoDB access) enforcing user ownership and stable lesion-ID scoping
+  - Modular OpenCV/NumPy longitudinal comparison engine (`app/tools/image_comparison.py`) with independent same-lesion verification, cautious ORB+RANSAC homography alignment with geometric plausibility checks, lighting-compensated CIE Lab ΔE analysis, labeled non-biological visualization artifacts, and `reliable` / `limited` / `unreliable` photographic reliability classification
+  - Internal `POST /api/v1/comparisons/compare` endpoint protected by `X-Internal-Service-Token` + `X-Authenticated-User-Id`
+  - LangGraph integration preserving exact 7 registered tools, deterministic confirmation/ownership gating outside Gemini, and expanded biological-change narrative safety checks
+  - Protected React UI screens: Lesion History (`/lesions`), Individual Lesion Details & Chronological Timeline (`/lesions/:lesionId`), explicit same-lesion confirmation modal, and photographic comparison viewer
+  - Educational tracking & risk-awareness only — **not** a medical diagnostic tool; photographic differences never confirm biological progression, regression, growth, or cancer
+
+## 13. Phase 5 — Historical Lesion Architecture & Verification Summary
+
+### Data Ownership & Security
+- Ownership (`userId`) is always derived from the verified HttpOnly JWT cookie session — client-supplied `userId` values are rejected.
+- Python `agent-service` never connects to MongoDB; authorized metadata and image bytes cross strictly over internal HTTP authenticated by `X-Internal-Service-Token` and `X-Authenticated-User-Id`.
+- Longitudinal comparison requires ALL of: matching authenticated `userId`, matching stable `lesionId`, valid distinct `previousRecordId`/`currentRecordId`, and explicit `confirmSameLesion === true` confirmation in the UI and backend. Gemini cannot bypass these checks.
+
+### Image Comparison Methodology & Reliability
+- Reuses Phase 3 validation, blur/brightness/illumination quality checks, preprocessing, and Lab/Otsu segmentation.
+- Uses ORB feature detection + Lowe ratio filtering + RANSAC homography alignment only when geometric plausibility checks pass (inlier count/ratio, positive determinant, bounded scale/area/aspect/perspective).
+- Computes lighting-compensated CIE Lab ΔE visual difference maps (explicitly labeled non-biological and not medically equivalent) and uncalibrated pixel-space shape/boundary metrics (`not_assessable` when segmentation or alignment fails).
+- Reliability ratings describe photographic comparability only: `reliable`, `limited`, or `unreliable`.
+
+### Additional Environment Variables (Phase 5)
+- **Backend (`backend/.env`)**: `STORAGE_LOCAL_DIR` (default `./storage`), `INTERNAL_SERVICE_TOKEN`, `AGENT_SERVICE_TIMEOUT_MS` (default `30000`), `MAX_UPLOAD_SIZE_MB` (default `10`), `AUTH_RATE_LIMIT_MAX_REQUESTS` (default `10`), `ANALYSIS_RATE_LIMIT_MAX_REQUESTS` (default `10`, valid range `1–1000`, independent per-user limit for guided longitudinal analysis).
+- **Agent Service (`agent-service/.env`)**: `INTERNAL_SERVICE_TOKEN` (must match backend for internal comparison and agent endpoints).
+
+### Operational Readiness Notes (Unverified Live Infrastructure)
+- **Distributed Rate Limiting (Redis)**: `createGeneralRateLimiter()`, `createStrictRateLimiter()`, and `createAnalysisRateLimiter()` use `express-rate-limit`'s default in-memory store (single-instance only). Redis is not currently a project dependency (`backend/package.json`). Multi-replica deployments must add a shared store (e.g. `rate-limit-redis` + Redis client configured via a validated `REDIS_URL`), attach it to all three limiters with distinct key prefixes (`rl:general:`, `rl:auth:`, `rl:analysis:`), and verify `TRUST_PROXY` behind TLS termination.
+- **MongoDB Concurrency & Atomicity**: Atomic single-document `$inc`/`$max`/`$push` and original-image election (`findOneAndUpdate` with `isOriginal: false` filter) work safely on a single primary, and multi-replica production deployments should run a MongoDB replica set (or MongoDB Atlas) with `retryWrites=true&w=majority` so primary failover and optional future multi-document transactions (replacing compensating rollback on partial upload/comparison failures) are supported.
+- **Live Gemini Smoke Test**: Excluded by default (`-k "not gemini_live"`). Prerequisites to run manually: set `RUN_LIVE_GEMINI_TESTS=1` and a valid non-placeholder `GEMINI_API_KEY`, then run `.\.venv\Scripts\python.exe -m pytest -v tests/test_agent_gemini_live.py`. `GEMINI_API_KEY` is stored as Pydantic `SecretStr`, logger redaction masks API keys/tokens/cookies/JWTs/DB credentials, and raw image bytes/base64 PNG artifacts never enter Gemini messages.
+- **Docker Compose Topology**: [docker-compose.yml](docker-compose.yml) defines development-only builds (`./agent-service`, `./backend`, `./frontend`) with health checks on `mongodb` (`mongosh ping`), `agent-service` (`/health`), and `backend` (`/api/health`); `depends_on` waits for healthy `mongodb` and `agent-service` before starting `backend`, and healthy `backend` before `frontend`. `INTERNAL_SERVICE_TOKEN`, `STORAGE_LOCAL_DIR`, `AUTH_RATE_LIMIT_MAX_REQUESTS`, and `ANALYSIS_RATE_LIMIT_MAX_REQUESTS` are forwarded cleanly (defaults match `env.js`). Production deployments must replace dev bind-mounts/`--reload` with built images behind TLS termination (see `infrastructure/nginx/default.conf.template`), `NODE_ENV=production`, `ENVIRONMENT=production`, `COOKIE_SECURE=true`, and strong secrets.

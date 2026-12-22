@@ -42,6 +42,7 @@ services:
       PORT: 8000
       GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY in .env}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5000,http://backend:5000}
       STORAGE_TYPE: ${STORAGE_TYPE:-local}
       STORAGE_LOCAL_DIR: ${STORAGE_LOCAL_DIR:-/app/storage}
@@ -79,6 +80,12 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
       AGENT_SERVICE_URL: ${AGENT_SERVICE_URL:-http://agent-service:8000}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
+      STORAGE_LOCAL_DIR: ${BACKEND_STORAGE_LOCAL_DIR:-/app/storage}
+      AUTH_RATE_LIMIT_MAX_REQUESTS: ${AUTH_RATE_LIMIT_MAX_REQUESTS:-10}
+      # Independent per-user rate limit for guided longitudinal analysis (default 10; range 1-1000).
+      # Default in-memory store is single-instance only; multi-replica deployments require a shared store (e.g. Redis).
+      ANALYSIS_RATE_LIMIT_MAX_REQUESTS: ${ANALYSIS_RATE_LIMIT_MAX_REQUESTS:-10}
       COOKIE_SECURE: "false"
       COOKIE_SAME_SITE: ${COOKIE_SAME_SITE:-lax}
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -87,6 +94,7 @@ services:
     volumes:
       - ./backend:/app
       - /app/node_modules
+      - backend_storage:/app/storage
     networks:
       - db_net
       - agent_net
@@ -122,6 +130,7 @@ services:
 volumes:
   mongo_data:
   agent_storage:
+  backend_storage:
 
 networks:
   db_net:

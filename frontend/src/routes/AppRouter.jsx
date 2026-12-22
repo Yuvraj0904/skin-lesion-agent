@@ -4,6 +4,8 @@ import { ProtectedRoute } from '../components/ProtectedRoute.jsx';
 import { ROUTES } from '../constants/routes.js';
 import { DashboardPage } from '../pages/DashboardPage.jsx';
 import { HomePage } from '../pages/HomePage.jsx';
+import { LesionDetailPage } from '../pages/LesionDetailPage.jsx';
+import { LesionsPage } from '../pages/LesionsPage.jsx';
 import { LoginPage } from '../pages/LoginPage.jsx';
 import { NotFoundPage } from '../pages/NotFoundPage.jsx';
 import { RegisterPage } from '../pages/RegisterPage.jsx';
@@ -20,6 +22,8 @@ export function AppRoutes() {
 
         <Route element={<ProtectedRoute />}>
           <Route path={ROUTES.DASHBOARD} element={<DashboardPage />} />
+          <Route path={ROUTES.LESIONS} element={<LesionsPage />} />
+          <Route path={ROUTES.LESION_DETAIL} element={<LesionDetailPage />} />
         </Route>
 
         <Route path="*" element={<NotFoundPage />} />

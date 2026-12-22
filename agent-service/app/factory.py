@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.exceptions import register_exception_handlers
 from app.api.middleware import InMemoryRateLimitMiddleware, RequestGuardMiddleware
 from app.api.routes.agent import router as agent_router
+from app.api.routes.comparisons import router as comparisons_router
 from app.api.routes.health import router as health_router
 from app.api.routes.images import router as images_router
 from app.config.logging import configure_logging
@@ -79,6 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_exception_handlers(app)
     app.include_router(health_router)
     app.include_router(images_router)
+    app.include_router(comparisons_router)
     app.include_router(agent_router)
 
     logger.info(

@@ -7,6 +7,7 @@ and never return raw image byte arrays to the LLM.
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 import time
@@ -25,7 +26,15 @@ from app.schemas.agent import (
     ReferenceMatchSchema,
     SafetyValidationSchema,
 )
+from app.schemas.comparison import ComparisonRequestMetadata
+from app.tools.image_comparison import (
+    ALIGNMENT_METHOD,
+    ComparisonVerificationInput,
+    compare_lesion_images_sync,
+    verify_same_lesion_comparison,
+)
 from app.tools.image_exceptions import ImageProcessingError
+from app.tools.image_validation import ImageValidationLimits
 from app.tools.image_features import analyze_visual_features
 from app.tools.image_preprocessing import preprocess_image
 from app.tools.image_quality import QualityThresholds, assess_image_quality
@@ -99,6 +108,17 @@ _PROHIBITED_CLAIM_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "uncalibrated_physical_size",
         re.compile(
             r"\b(?:estimated\s+)?(diameter|size|area|width|height)\s*(?:is|of|around|approximately|about|:|=|~)\s*\d+(?:\.\d+)?\s*(?:mm|cm|millimeters?|centimeters?)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "biological_change_claim",
+        re.compile(
+            r"\b("
+            r"confirms?\s+(?:biological\s+)?(?:progression|regression|growth|shrinkage|spreading|malignancy)|"
+            r"proves?\s+(?:the\s+lesion\s+)?(?:is\s+growing|has\s+grown|is\s+cancerous|is\s+spreading|same\s+lesion)|"
+            r"definitely\s+(?:the\s+same\s+lesion|growing|spreading|progressing)"
+            r")\b",
             re.IGNORECASE,
         ),
     ),
@@ -233,8 +253,19 @@ def run_deterministic_safety_validation(
 
     if comparison_ran and ctx.lesion_comparison is not None:
         c_status = ctx.lesion_comparison.get("status")
+        c_rel = ctx.lesion_comparison.get("reliability")
         if c_status in ("unavailable", "blocked", "error"):
-            missing_info.append(f"Reference image comparison status: {c_status}.")
+            missing_info.append(f"Lesion image comparison status: {c_status}.")
+        elif c_rel == "unreliable":
+            warnings.append(
+                "Longitudinal photographic comparison was classified as 'unreliable' and cannot "
+                "support meaningful visual comparison."
+            )
+        elif c_rel == "limited":
+            warnings.append(
+                "Longitudinal photographic comparison has 'limited' reliability due to lighting, "
+                "scale, resolution, quality, or segmentation constraints."
+            )
 
     if candidate_summary:
         rejected_claims.extend(validate_candidate_narrative(ctx, candidate_summary))
@@ -606,14 +637,23 @@ def build_agent_tools() -> list[BaseTool]:
 
         Invoke only when historical context or tracking over time is relevant to the request.
         Distinguishes empty history, unauthenticated requests, and unavailable backend storage.
+        Scoped to the verified lesion ID when provided.
         """
         ctx = _get_runtime_context(config)
         start = time.perf_counter()
         try:
-            history = await ctx.history_repository.get_user_history(
-                ctx.authenticated_user_id,
-                limit=5,
-            )
+            sig = inspect.signature(ctx.history_repository.get_user_history)
+            if "lesion_id" in sig.parameters:
+                history = await ctx.history_repository.get_user_history(
+                    ctx.authenticated_user_id,
+                    limit=5,
+                    lesion_id=ctx.lesion_id,
+                )
+            else:
+                history = await ctx.history_repository.get_user_history(
+                    ctx.authenticated_user_id,
+                    limit=5,
+                )
             schema = HistoryResultSchema(
                 status=history.status,
                 records=[
@@ -623,14 +663,21 @@ def build_agent_tools() -> list[BaseTool]:
                         summary=r.summary,
                         image_sha256=r.image_sha256,
                         quality_status=r.quality_status,
+                        lesion_id=getattr(r, "lesion_id", None),
+                        image_available=bool(getattr(r, "image_available", True)),
                     )
                     for r in history.records
                 ],
                 message=history.message,
                 source=history.source,
+                lesion_id=getattr(history, "lesion_id", None),
+                rejected_count=int(getattr(history, "rejected_count", 0)),
             )
             payload = schema.model_dump()
             ctx.historical_records = payload
+            # Invalidate any earlier report/safety state so finalization includes latest history (M7).
+            ctx.final_report = None
+            ctx.safety_validation = None
             if schema.status in ("unavailable", "unauthenticated", "error"):
                 ctx.add_missing_information(schema.message)
                 exec_status = "unavailable" if schema.status != "error" else "failed"
@@ -654,6 +701,8 @@ def build_agent_tools() -> list[BaseTool]:
                 source="backend_repository",
             ).model_dump()
             ctx.historical_records = payload
+            ctx.final_report = None
+            ctx.safety_validation = None
             ctx.add_missing_information(msg)
             ctx.record_tool_execution(
                 tool_name="historical_record_retrieval_tool",
@@ -675,21 +724,39 @@ def build_agent_tools() -> list[BaseTool]:
         """
         ctx = _get_runtime_context(config)
         start = time.perf_counter()
-        if ctx.quality_blocked or ctx.image_quality is None:
-            msg = (
-                "Reference image comparison blocked because image quality was assessed as 'poor'."
-                if ctx.quality_blocked
-                else "Reference image comparison blocked because image_quality_tool has not been executed yet."
+        is_longitudinal_request = any(
+            (
+                ctx.lesion_id is not None,
+                ctx.previous_record_id is not None,
+                ctx.current_record_id is not None,
+                ctx.previous_image_bytes is not None,
             )
+        )
+        if ctx.quality_blocked or ctx.image_quality is None:
+            if is_longitudinal_request:
+                msg = (
+                    "Longitudinal image comparison blocked because image quality was assessed as 'poor'."
+                    if ctx.quality_blocked
+                    else "Longitudinal image comparison blocked because image_quality_tool has not been executed yet."
+                )
+            else:
+                msg = (
+                    "Reference image comparison blocked because image quality was assessed as 'poor'."
+                    if ctx.quality_blocked
+                    else "Reference image comparison blocked because image_quality_tool has not been executed yet."
+                )
             payload = ComparisonResultSchema(
                 status="blocked",
                 method=None,
-                reference_source=None,
+                reference_source="longitudinal_same_lesion" if is_longitudinal_request else None,
                 matches=[],
                 limitations=[
-                    "Image quality check must pass before reference comparison can run."
+                    "Image quality check must pass before image comparison can run."
                 ],
                 message=msg,
+                lesion_id=ctx.lesion_id if is_longitudinal_request else None,
+                previous_record_id=ctx.previous_record_id if is_longitudinal_request else None,
+                current_record_id=ctx.current_record_id if is_longitudinal_request else None,
             ).model_dump()
             ctx.lesion_comparison = payload
             ctx.add_missing_information(msg)
@@ -703,6 +770,155 @@ def build_agent_tools() -> list[BaseTool]:
             return _json_dump(payload)
 
         try:
+            # Any lesion_id-scoped request or explicit prior record/image MUST go through
+            # longitudinal verification rather than falling through to reference comparison (M6).
+            if is_longitudinal_request:
+                try:
+                    verify_same_lesion_comparison(
+                        ComparisonVerificationInput(
+                            authenticated_user_id=ctx.authenticated_user_id,
+                            lesion_id=ctx.lesion_id,
+                            previous_record_id=ctx.previous_record_id,
+                            current_record_id=ctx.current_record_id,
+                            user_confirmed_same_lesion=ctx.user_confirmed_same_lesion,
+                            previous_lesion_id=ctx.previous_lesion_id,
+                            current_lesion_id=ctx.current_lesion_id,
+                            previous_user_id=ctx.previous_user_id,
+                            current_user_id=ctx.current_user_id,
+                            require_explicit_lesion_ids=True,
+                        )
+                    )
+                except ImageProcessingError as exc:
+                    payload = ComparisonResultSchema(
+                        status="blocked",
+                        method=ALIGNMENT_METHOD,
+                        reference_source="longitudinal_same_lesion",
+                        matches=[],
+                        limitations=[
+                            "Longitudinal comparison requires matching user ownership, matching "
+                            "lesion ID, valid distinct record IDs, and explicit user confirmation.",
+                            "The AI orchestrator cannot override verification failures.",
+                        ],
+                        message=exc.message,
+                        lesion_id=ctx.lesion_id,
+                        previous_record_id=ctx.previous_record_id,
+                        current_record_id=ctx.current_record_id,
+                    ).model_dump()
+                    ctx.lesion_comparison = payload
+                    ctx.final_report = None
+                    ctx.safety_validation = None
+                    ctx.add_missing_information(exc.message)
+                    ctx.record_tool_execution(
+                        tool_name="lesion_image_comparison_tool",
+                        status="blocked",
+                        duration_ms=(time.perf_counter() - start) * 1000.0,
+                        result=payload,
+                        error_code=exc.code,
+                        message=exc.message,
+                    )
+                    return _json_dump(payload)
+
+                if not ctx.previous_image_bytes:
+                    msg = (
+                        "Previous lesion image bytes are unavailable for longitudinal comparison. "
+                        "No comparison findings were fabricated."
+                    )
+                    payload = ComparisonResultSchema(
+                        status="unavailable",
+                        method=ALIGNMENT_METHOD,
+                        reference_source="longitudinal_same_lesion",
+                        matches=[],
+                        limitations=[
+                            "Both original image files must be accessible through authorized backend storage."
+                        ],
+                        message=msg,
+                        lesion_id=ctx.lesion_id,
+                        previous_record_id=ctx.previous_record_id,
+                        current_record_id=ctx.current_record_id,
+                    ).model_dump()
+                    ctx.lesion_comparison = payload
+                    ctx.final_report = None
+                    ctx.safety_validation = None
+                    ctx.add_missing_information(msg)
+                    ctx.record_tool_execution(
+                        tool_name="lesion_image_comparison_tool",
+                        status="unavailable",
+                        duration_ms=(time.perf_counter() - start) * 1000.0,
+                        result=payload,
+                        message=msg,
+                    )
+                    return _json_dump(payload)
+
+                limits = ImageValidationLimits(
+                    max_file_bytes=ctx.settings.max_upload_bytes,
+                    min_dimension=ctx.settings.image_min_dimension,
+                    max_dimension=ctx.settings.image_max_dimension,
+                    max_pixels=ctx.settings.image_max_pixels,
+                )
+                metadata = ComparisonRequestMetadata(
+                    lesion_id=ctx.lesion_id or "",
+                    previous_record_id=ctx.previous_record_id or "",
+                    current_record_id=ctx.current_record_id or "",
+                    user_confirmed_same_lesion=True,
+                    previous_lesion_id=ctx.previous_lesion_id,
+                    current_lesion_id=ctx.current_lesion_id,
+                    previous_user_id=ctx.previous_user_id,
+                    current_user_id=ctx.current_user_id,
+                )
+                prev_bytes = ctx.previous_image_bytes
+                curr_bytes = ctx.raw_image_bytes
+                cmp_result = await ctx.image_executor.run(
+                    lambda: compare_lesion_images_sync(
+                        previous_bytes=prev_bytes,
+                        previous_filename=ctx.previous_filename,
+                        previous_content_type=ctx.previous_content_type,
+                        current_bytes=curr_bytes,
+                        current_filename=ctx.filename,
+                        current_content_type=ctx.content_type,
+                        metadata=metadata,
+                        authenticated_user_id=ctx.authenticated_user_id,
+                        validation_limits=limits,
+                        quality_thresholds=_quality_thresholds(ctx),
+                        preprocess_max_dimension=ctx.settings.image_preprocess_max_dimension,
+                        include_artifacts=False,
+                    )
+                )
+                details = cmp_result.model_dump(exclude={"artifacts"})
+                msg = (
+                    f"Longitudinal photographic comparison completed with reliability "
+                    f"'{cmp_result.reliability}'. Photographic differences do not confirm biological change."
+                )
+                payload = ComparisonResultSchema(
+                    status="available",
+                    method=cmp_result.alignment.method,
+                    reference_source="longitudinal_same_lesion",
+                    matches=[],
+                    limitations=list(cmp_result.limitations),
+                    message=msg,
+                    reliability=cmp_result.reliability,
+                    comparison_id=cmp_result.comparison_id,
+                    lesion_id=cmp_result.lesion_id,
+                    previous_record_id=cmp_result.previous_record_id,
+                    current_record_id=cmp_result.current_record_id,
+                    longitudinal_details=details,
+                ).model_dump()
+                ctx.lesion_comparison = payload
+                ctx.final_report = None
+                ctx.safety_validation = None
+                for w in cmp_result.warnings:
+                    ctx.add_warning(w)
+                if cmp_result.reliability == "unreliable":
+                    ctx.add_missing_information(
+                        "Longitudinal comparison reliability is 'unreliable'; results are unsuitable for visual trend review."
+                    )
+                ctx.record_tool_execution(
+                    tool_name="lesion_image_comparison_tool",
+                    status="succeeded",
+                    duration_ms=(time.perf_counter() - start) * 1000.0,
+                    result=payload,
+                )
+                return _json_dump(payload)
+
             validated = await ctx.get_or_validate_image()
             comparison = await ctx.reference_provider.compare_image(
                 validated.image_bgr,
@@ -726,6 +942,8 @@ def build_agent_tools() -> list[BaseTool]:
             )
             payload = schema.model_dump()
             ctx.lesion_comparison = payload
+            ctx.final_report = None
+            ctx.safety_validation = None
             if schema.status != "available":
                 ctx.add_missing_information(schema.message)
                 exec_status = "unavailable" if schema.status == "unavailable" else "failed"
@@ -739,18 +957,49 @@ def build_agent_tools() -> list[BaseTool]:
                 message=schema.message if exec_status != "succeeded" else None,
             )
             return _json_dump(payload)
-        except Exception:
+        except ImageProcessingError as exc:
             duration_ms = (time.perf_counter() - start) * 1000.0
-            msg = "Reference image comparison encountered an unexpected error."
             payload = ComparisonResultSchema(
                 status="error",
-                method=None,
-                reference_source=None,
+                method=ALIGNMENT_METHOD if is_longitudinal_request else None,
+                reference_source="longitudinal_same_lesion" if is_longitudinal_request else None,
+                matches=[],
+                limitations=["Comparison failed safely without fabricating results."],
+                message=exc.message,
+                lesion_id=ctx.lesion_id if is_longitudinal_request else None,
+                previous_record_id=ctx.previous_record_id if is_longitudinal_request else None,
+                current_record_id=ctx.current_record_id if is_longitudinal_request else None,
+            ).model_dump()
+            ctx.lesion_comparison = payload
+            ctx.final_report = None
+            ctx.safety_validation = None
+            ctx.add_missing_information(exc.message)
+            ctx.record_tool_execution(
+                tool_name="lesion_image_comparison_tool",
+                status="failed",
+                duration_ms=duration_ms,
+                result=payload,
+                error_code=exc.code,
+                message=exc.message,
+            )
+            return _json_dump(payload)
+        except Exception:
+            duration_ms = (time.perf_counter() - start) * 1000.0
+            msg = "Lesion image comparison encountered an unexpected error."
+            payload = ComparisonResultSchema(
+                status="error",
+                method=ALIGNMENT_METHOD if is_longitudinal_request else None,
+                reference_source="longitudinal_same_lesion" if is_longitudinal_request else None,
                 matches=[],
                 limitations=["Comparison failed safely without fabricating matches."],
                 message=msg,
+                lesion_id=ctx.lesion_id if is_longitudinal_request else None,
+                previous_record_id=ctx.previous_record_id if is_longitudinal_request else None,
+                current_record_id=ctx.current_record_id if is_longitudinal_request else None,
             ).model_dump()
             ctx.lesion_comparison = payload
+            ctx.final_report = None
+            ctx.safety_validation = None
             ctx.add_missing_information(msg)
             ctx.record_tool_execution(
                 tool_name="lesion_image_comparison_tool",

@@ -47,6 +47,9 @@ export function Layout() {
                 <NavLink to={ROUTES.DASHBOARD} className={navLinkClass}>
                   Dashboard
                 </NavLink>
+                <NavLink to={ROUTES.LESIONS} className={navLinkClass}>
+                  Lesion History
+                </NavLink>
                 <span className="hidden px-2 text-xs text-slate-400 sm:inline">
                   {user?.name}
                 </span>

@@ -17,6 +17,7 @@ export function createApp({
   rateLimiter,
   healthDeps,
   authDeps,
+  lesionDeps,
 } = {}) {
   const app = express();
 
@@ -61,7 +62,10 @@ export function createApp({
   app.use('/api', apiRateLimiter);
 
   // 7. Application routes
-  app.use('/api', createApiRouter(env, { health: healthDeps, auth: authDeps }));
+  app.use(
+    '/api',
+    createApiRouter(env, { health: healthDeps, auth: authDeps, lesions: { logger, ...lesionDeps } }),
+  );
 
   // 8. 404 & centralized error handling
   app.use(notFoundHandler);

@@ -45,6 +45,19 @@ class AgentRuntimeContext:
     history_repository: HistoryRepository
     reference_provider: ReferenceComparisonProvider
 
+    # Optional Phase 5 longitudinal same-lesion comparison context (never passed raw to LLM)
+    lesion_id: str | None = None
+    current_record_id: str | None = None
+    previous_record_id: str | None = None
+    previous_lesion_id: str | None = None
+    current_lesion_id: str | None = None
+    previous_user_id: str | None = None
+    current_user_id: str | None = None
+    user_confirmed_same_lesion: bool = False
+    previous_image_bytes: bytes | None = None
+    previous_filename: str | None = None
+    previous_content_type: str | None = None
+
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     validated_image: ValidatedImage | None = None
     image_quality: dict[str, Any] | None = None

@@ -1,4 +1,5 @@
 import net from 'node:net';
+import path from 'node:path';
 import dotenv from 'dotenv';
 
 const VALID_NODE_ENVS = new Set(['development', 'test', 'production']);
@@ -365,6 +366,7 @@ export function loadEnv(rawEnv = process.env, { loadDotenv = false } = {}) {
   let rateLimitWindowMs;
   let rateLimitMaxRequests;
   let authRateLimitMaxRequests;
+  let analysisRateLimitMaxRequests;
   let trustProxy;
   try {
     rateLimitWindowMs = parseInteger(rawEnv.RATE_LIMIT_WINDOW_MS || '900000', 'RATE_LIMIT_WINDOW_MS', { min: 1000 });
@@ -373,6 +375,11 @@ export function loadEnv(rawEnv = process.env, { loadDotenv = false } = {}) {
       rawEnv.AUTH_RATE_LIMIT_MAX_REQUESTS || '10',
       'AUTH_RATE_LIMIT_MAX_REQUESTS',
       { min: 1 },
+    );
+    analysisRateLimitMaxRequests = parseInteger(
+      rawEnv.ANALYSIS_RATE_LIMIT_MAX_REQUESTS || '10',
+      'ANALYSIS_RATE_LIMIT_MAX_REQUESTS',
+      { min: 1, max: 1000 },
     );
     trustProxy = parseInteger(rawEnv.TRUST_PROXY || '0', 'TRUST_PROXY', { min: 0, max: 10 });
   } catch (err) {
@@ -383,6 +390,27 @@ export function loadEnv(rawEnv = process.env, { loadDotenv = false } = {}) {
   if (!VALID_LOG_LEVELS.has(logLevel)) {
     errors.push(`LOG_LEVEL must be one of: ${Array.from(VALID_LOG_LEVELS).join(', ')}.`);
   }
+
+  let agentServiceTimeoutMs;
+  let maxUploadSizeMb;
+  try {
+    agentServiceTimeoutMs = parseInteger(
+      rawEnv.AGENT_SERVICE_TIMEOUT_MS || '30000',
+      'AGENT_SERVICE_TIMEOUT_MS',
+      { min: 1000, max: 120000 },
+    );
+    maxUploadSizeMb = parseInteger(rawEnv.MAX_UPLOAD_SIZE_MB || '10', 'MAX_UPLOAD_SIZE_MB', {
+      min: 1,
+      max: 50,
+    });
+  } catch (err) {
+    errors.push(err.message);
+  }
+
+  const storageLocalDir = path.resolve(
+    String(rawEnv.STORAGE_LOCAL_DIR || './storage').trim() || './storage',
+  );
+  const internalServiceToken = String(rawEnv.INTERNAL_SERVICE_TOKEN || '').trim();
 
   if (errors.length > 0) {
     throw new ConfigurationError(`Backend environment validation failed: ${errors.join(' | ')}`);
@@ -398,6 +426,11 @@ export function loadEnv(rawEnv = process.env, { loadDotenv = false } = {}) {
     jwtSecret,
     corsAllowedOrigins: Object.freeze(corsAllowedOrigins),
     agentServiceUrl,
+    agentServiceTimeoutMs,
+    internalServiceToken,
+    storageLocalDir,
+    maxUploadSizeMb,
+    maxUploadBytes: maxUploadSizeMb * 1024 * 1024,
     trustProxy,
     logLevel,
     cookie: Object.freeze({
@@ -409,6 +442,7 @@ export function loadEnv(rawEnv = process.env, { loadDotenv = false } = {}) {
       windowMs: rateLimitWindowMs,
       maxRequests: rateLimitMaxRequests,
       authMaxRequests: authRateLimitMaxRequests,
+      analysisMaxRequests: analysisRateLimitMaxRequests,
     }),
   });
 }

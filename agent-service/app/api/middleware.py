@@ -85,6 +85,13 @@ class RequestGuardMiddleware:
         request_id = incoming_id if _REQUEST_ID_PATTERN.match(incoming_id) else str(uuid.uuid4())
         scope.setdefault("state", {})["request_id"] = request_id
 
+        raw_path = scope.get("path", "")
+        effective_max_bytes = (
+            self.max_request_bytes * 2
+            if raw_path in ("/api/v1/comparisons/compare", "/agent/analyze")
+            else self.max_request_bytes
+        )
+
         content_length = headers.get("content-length")
         if content_length is not None:
             try:
@@ -109,7 +116,7 @@ class RequestGuardMiddleware:
                 await response(scope, receive, send)
                 return
 
-            if declared_bytes > self.max_request_bytes:
+            if declared_bytes > effective_max_bytes:
                 response = _build_error_response(
                     status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                     code="PAYLOAD_TOO_LARGE",
@@ -130,7 +137,7 @@ class RequestGuardMiddleware:
             if message["type"] == "http.request":
                 chunk = message.get("body", b"")
                 bytes_received += len(chunk)
-                if bytes_received > self.max_request_bytes:
+                if bytes_received > effective_max_bytes:
                     raise _BodyTooLargeError()
             return message
 

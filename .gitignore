@@ -35,6 +35,9 @@ logs/
 tmp/
 uploads/*
 !uploads/.gitkeep
+storage/
+backend/storage/
+agent-service/storage/
 
 # Testing & Coverage
 coverage/

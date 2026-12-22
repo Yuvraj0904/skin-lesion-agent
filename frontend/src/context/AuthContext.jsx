@@ -21,6 +21,7 @@ export function AuthProvider({ children, authApi = defaultAuthApi }) {
   const [sessionStatus, setSessionStatus] = useState('loading');
   const [sessionError, setSessionError] = useState(null);
   const [logoutNotice, setLogoutNotice] = useState(null);
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   const mountedRef = useRef(true);
@@ -28,6 +29,7 @@ export function AuthProvider({ children, authApi = defaultAuthApi }) {
   const inFlightCheckRef = useRef(null);
   const inFlightLogoutRef = useRef(null);
   const authEpochRef = useRef(0);
+  const sessionExpiredHandledRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -53,9 +55,11 @@ export function AuthProvider({ children, authApi = defaultAuthApi }) {
           if (!mountedRef.current || requestEpoch !== authEpochRef.current) {
             return null;
           }
+          sessionExpiredHandledRef.current = false;
           setUser(currentUser);
           setSessionStatus('authenticated');
           setSessionError(null);
+          setSessionExpiredNotice(null);
           return currentUser;
         } catch (error) {
           if (!mountedRef.current || requestEpoch !== authEpochRef.current) {
@@ -111,10 +115,12 @@ export function AuthProvider({ children, authApi = defaultAuthApi }) {
       const authenticatedUser = await authApi.login({ email, password });
 
       if (mountedRef.current && loginEpoch === authEpochRef.current) {
+        sessionExpiredHandledRef.current = false;
         setUser(authenticatedUser);
         setSessionStatus('authenticated');
         setSessionError(null);
         setLogoutNotice(null);
+        setSessionExpiredNotice(null);
         setIsLoading(false);
       }
 
@@ -150,6 +156,7 @@ export function AuthProvider({ children, authApi = defaultAuthApi }) {
             setUser(null);
             setSessionStatus('unauthenticated');
             setSessionError(null);
+            setSessionExpiredNotice(null);
             setLogoutNotice(logoutError ? logoutError.message : null);
             setIsLoading(false);
           }
@@ -170,6 +177,29 @@ export function AuthProvider({ children, authApi = defaultAuthApi }) {
     setLogoutNotice(null);
   }, []);
 
+  const clearSessionExpiredNotice = useCallback(() => {
+    setSessionExpiredNotice(null);
+  }, []);
+
+  const handleSessionExpired = useCallback(
+    (message = 'Your session has expired. Please sign in again.') => {
+      if (sessionExpiredHandledRef.current) {
+        return;
+      }
+      sessionExpiredHandledRef.current = true;
+      authEpochRef.current += 1;
+      if (mountedRef.current) {
+        setUser(null);
+        setSessionStatus('unauthenticated');
+        setSessionError(null);
+        setLogoutNotice(null);
+        setSessionExpiredNotice(message);
+        setIsLoading(false);
+      }
+    },
+    [],
+  );
+
   const value = useMemo(
     () => ({
       user,
@@ -178,12 +208,15 @@ export function AuthProvider({ children, authApi = defaultAuthApi }) {
       sessionStatus,
       sessionError,
       logoutNotice,
+      sessionExpiredNotice,
       isLoggingOut,
       register,
       login,
       logout,
       checkAuth,
       clearLogoutNotice,
+      clearSessionExpiredNotice,
+      handleSessionExpired,
     }),
     [
       user,
@@ -191,12 +224,15 @@ export function AuthProvider({ children, authApi = defaultAuthApi }) {
       sessionStatus,
       sessionError,
       logoutNotice,
+      sessionExpiredNotice,
       isLoggingOut,
       register,
       login,
       logout,
       checkAuth,
       clearLogoutNotice,
+      clearSessionExpiredNotice,
+      handleSessionExpired,
     ],
   );
 

@@ -15,7 +15,9 @@ export function LoginPage() {
     isLoading,
     login,
     logoutNotice: contextLogoutNotice,
+    sessionExpiredNotice: contextSessionExpiredNotice,
     clearLogoutNotice,
+    clearSessionExpiredNotice,
   } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -45,6 +47,9 @@ export function LoginPage() {
     }
     if (contextLogoutNotice) {
       clearLogoutNotice();
+    }
+    if (contextSessionExpiredNotice) {
+      clearSessionExpiredNotice?.();
     }
   }
 
@@ -102,6 +107,10 @@ export function LoginPage() {
     typeof location.state?.logoutNotice === 'string'
       ? location.state.logoutNotice
       : contextLogoutNotice || '';
+  const sessionExpiredNotice =
+    typeof location.state?.sessionExpiredNotice === 'string'
+      ? location.state.sessionExpiredNotice
+      : contextSessionExpiredNotice || '';
 
   return (
     <div className="mx-auto max-w-md">
@@ -120,6 +129,15 @@ export function LoginPage() {
             className="mt-5 rounded-xl border border-emerald-500/30 bg-emerald-950/30 p-3.5 text-sm text-emerald-200"
           >
             Account created successfully. Sign in with your credentials to continue.
+          </div>
+        ) : null}
+
+        {sessionExpiredNotice ? (
+          <div
+            role="status"
+            className="mt-5 rounded-xl border border-amber-500/30 bg-amber-950/30 p-3.5 text-sm text-amber-200"
+          >
+            {sessionExpiredNotice}
           </div>
         ) : null}
 

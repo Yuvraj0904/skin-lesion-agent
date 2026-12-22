@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { ConfigurationError, loadEnv } from '../src/config/env.js';
 import {
   createLogger,
@@ -26,6 +29,46 @@ describe('Backend Environment Validation', () => {
     assert.equal(env.nodeEnv, 'development');
     assert.deepEqual(env.corsAllowedOrigins, ['http://localhost:5173']);
     assert.equal(env.agentServiceUrl, 'http://localhost:8000');
+    assert.equal(env.rateLimit.analysisMaxRequests, 10);
+  });
+
+  it('L3: validates ANALYSIS_RATE_LIMIT_MAX_REQUESTS independently from AUTH_RATE_LIMIT_MAX_REQUESTS', async () => {
+    const defaulted = loadEnv(VALID_BASE_ENV);
+    assert.equal(defaulted.rateLimit.analysisMaxRequests, 10);
+
+    for (const validValue of ['1', '25', '1000']) {
+      const overridden = loadEnv({
+        ...VALID_BASE_ENV,
+        AUTH_RATE_LIMIT_MAX_REQUESTS: '5',
+        ANALYSIS_RATE_LIMIT_MAX_REQUESTS: validValue,
+      });
+      assert.equal(overridden.rateLimit.authMaxRequests, 5);
+      assert.equal(overridden.rateLimit.analysisMaxRequests, Number(validValue));
+    }
+
+    for (const invalid of ['0', '-1', 'abc', '1001', '5.5', '   ']) {
+      assert.throws(
+        () => loadEnv({ ...VALID_BASE_ENV, ANALYSIS_RATE_LIMIT_MAX_REQUESTS: invalid }),
+        ConfigurationError,
+        `Expected invalid ANALYSIS_RATE_LIMIT_MAX_REQUESTS "${invalid}" to throw`,
+      );
+    }
+
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+    const composeContent = await fs.readFile(path.join(repoRoot, 'docker-compose.yml'), 'utf8');
+    const envExampleContent = await fs.readFile(path.join(repoRoot, '.env.example'), 'utf8');
+    assert.ok(
+      composeContent.includes('ANALYSIS_RATE_LIMIT_MAX_REQUESTS: ${ANALYSIS_RATE_LIMIT_MAX_REQUESTS:-10}'),
+      'docker-compose.yml must forward ANALYSIS_RATE_LIMIT_MAX_REQUESTS with default 10',
+    );
+    assert.ok(
+      composeContent.includes('AUTH_RATE_LIMIT_MAX_REQUESTS: ${AUTH_RATE_LIMIT_MAX_REQUESTS:-10}'),
+      'docker-compose.yml must forward AUTH_RATE_LIMIT_MAX_REQUESTS independently with default 10',
+    );
+    assert.ok(
+      envExampleContent.includes('ANALYSIS_RATE_LIMIT_MAX_REQUESTS=10'),
+      'Root .env.example must document ANALYSIS_RATE_LIMIT_MAX_REQUESTS=10',
+    );
   });
 
   it('fails when MONGODB_URI is missing or has invalid protocol', () => {

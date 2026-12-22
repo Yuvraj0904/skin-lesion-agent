@@ -304,7 +304,10 @@ def _build_initial_user_prompt(ctx: AgentRuntimeContext) -> str:
         safe_fields = {
             k: v
             for k, v in ctx.analysis_context.items()
-            if v is not None and v != "" and k != "user_id"
+            if v is not None
+            and v != ""
+            and not k.endswith("user_id")
+            and "image_bytes" not in k
         }
         if safe_fields:
             lines.append(f"Context: {safe_fields}")

@@ -19,7 +19,11 @@ from app.api.dependencies import (
     validate_no_query_params,
 )
 from app.config.settings import Settings
-from app.schemas.agent import AgentAnalyzeResponseData, AnalysisContextInput
+from app.schemas.agent import (
+    AgentAnalyzeResponseData,
+    AnalysisContextInput,
+    AuthorizedHistoryRecordInput,
+)
 from app.schemas.common import ApiSuccessResponse, ErrorResponse
 from app.services.agent_service import run_agent_analysis_pipeline
 from app.services.history_repository import HistoryRepository
@@ -86,6 +90,59 @@ def _parse_analysis_context(raw_context: str | None) -> AnalysisContextInput | N
         ) from exc
 
 
+def _parse_history_records(raw_history: str | None) -> list[AuthorizedHistoryRecordInput] | None:
+    if raw_history is None or not raw_history.strip():
+        return None
+    if len(raw_history) > 65536:
+        raise ImageProcessingError(
+            code="INVALID_HISTORY_RECORDS",
+            message="Authorized history records JSON exceeds maximum permitted length.",
+            status_code=400,
+        )
+    try:
+        parsed = json.loads(raw_history)
+    except json.JSONDecodeError as exc:
+        raise ImageProcessingError(
+            code="INVALID_HISTORY_RECORDS",
+            message="Authorized history records must be valid JSON.",
+            status_code=400,
+        ) from exc
+
+    if not isinstance(parsed, list):
+        raise ImageProcessingError(
+            code="INVALID_HISTORY_RECORDS",
+            message="Authorized history records must be a JSON array.",
+            status_code=400,
+        )
+    if len(parsed) > 50:
+        raise ImageProcessingError(
+            code="INVALID_HISTORY_RECORDS",
+            message="Authorized history records array exceeds maximum permitted count (50).",
+            status_code=400,
+        )
+
+    validated: list[AuthorizedHistoryRecordInput] = []
+    for item in parsed:
+        try:
+            validated.append(AuthorizedHistoryRecordInput.model_validate(item))
+        except ValidationError as exc:
+            details = [
+                {
+                    "location": ".".join(str(part) for part in err.get("loc", ())),
+                    "message": str(err.get("msg", "Invalid history record field.")),
+                    "type": str(err.get("type", "validation_error")),
+                }
+                for err in exc.errors()
+            ]
+            raise ImageProcessingError(
+                code="INVALID_HISTORY_RECORDS",
+                message="Authorized history record validation failed.",
+                status_code=400,
+                details=details,
+            ) from exc
+    return validated
+
+
 @router.post(
     "/analyze",
     response_model=ApiSuccessResponse[AgentAnalyzeResponseData],
@@ -115,6 +172,14 @@ async def analyze_with_agent(
         default=None,
         description="Optional JSON string matching AnalysisContextInput.",
     ),
+    previous_file: UploadFile | None = File(
+        default=None,
+        description="Optional authorized previous image file for confirmed longitudinal comparison.",
+    ),
+    history_records: str | None = Form(
+        default=None,
+        description="Optional JSON array of AuthorizedHistoryRecordInput supplied by the Node.js backend.",
+    ),
     settings: Settings = Depends(get_app_settings),
     executor: BoundedImageExecutor = Depends(get_image_executor),
     history_repository: HistoryRepository = Depends(get_history_repository),
@@ -122,6 +187,7 @@ async def analyze_with_agent(
     agent_graph: Any | None = Depends(get_agent_graph),
 ) -> ApiSuccessResponse[AgentAnalyzeResponseData]:
     parsed_context = _parse_analysis_context(context)
+    parsed_history = _parse_history_records(history_records)
     authenticated_user_id = extract_verified_user_id(request)
     request_id = getattr(request.state, "request_id", "unknown")
 
@@ -136,6 +202,8 @@ async def analyze_with_agent(
         history_repository=history_repository,
         reference_provider=reference_provider,
         injected_graph=agent_graph,
+        previous_upload=previous_file,
+        authorized_history_records=parsed_history,
     )
     return ApiSuccessResponse(
         message="Agentic educational analysis completed.",

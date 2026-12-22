@@ -118,6 +118,21 @@ Returns `ApiSuccessResponse[ImageQualityData]` containing:
 - `illumination`: `status`, `grid_rows`, `grid_cols`, `regional_means` (9 values), `regional_mean_std`, `regional_mean_range`, `coefficient_of_variation`, `finding`.
 - `warnings`, `analyzed_width`, `analyzed_height`, `downscaled_for_analysis`, `thresholds_used`, `processing_time_ms`, and `disclaimer`.
 
+---
+
+## 6. Phase 5 — Historical Retrieval & Longitudinal Image Comparison
+
+- **No Direct MongoDB Access**: `BackendProvidedHistoryRepository` (`app/services/history_repository.py`) accepts strictly backend-authorized records and enforces user ownership and stable `lesion_id` scoping independently of Gemini.
+- **Endpoint**: `POST /api/v1/comparisons/compare` (protected by `X-Internal-Service-Token` and `X-Authenticated-User-Id`). Accepts `previous_file`, `current_file`, `metadata` JSON (`ComparisonRequestMetadata`), and `include_artifacts`.
+- **Same-Lesion Gate**: Rejects any request missing explicit `user_confirmed_same_lesion=true`, valid distinct record IDs, matching `user_id`, or matching `lesion_id`.
+- **Alignment & Limitations**: Uses cautious ORB + BFMatcher + Lowe ratio + RANSAC homography (`app/tools/image_comparison.py`). Alignment is rejected or marked `unreliable` when feature count, inlier ratio, determinant, scale, convexity, area ratio, aspect distortion, or perspective tilt fail conservative thresholds. Successful mathematical alignment does **not** prove two photographs depict the same lesion.
+- **Reliability Classification**:
+  - `reliable`: both images pass quality heuristics, segmentation succeeded, and alignment met plausibility thresholds.
+  - `limited`: fair quality, single-image segmentation limit, lighting/scale/resolution differences, or rotation warnings remain.
+  - `unreliable`: poor image quality, failed/implausible alignment, or both segmentations unreliable.
+- **Disclaimer**: Visualizations are stamped `PHOTOGRAPHIC DIFFERENCE ONLY — NOT CONFIRMED BIOLOGICAL CHANGE`. Measurements that cannot be computed reliably are returned as `not_assessable` / `unavailable` rather than fabricated.
+- **Testing**: `pytest tests -k "not gemini_live" -v` (includes `tests/test_image_comparison.py` covering verification, alignment, lighting/scale/poor quality, endpoint auth, and LangGraph integration).
+
 ### `POST /api/v1/images/preprocess`
 Returns `ApiSuccessResponse[ImagePreprocessData]` containing metadata only (no raw pixel arrays):
 - `validation`
