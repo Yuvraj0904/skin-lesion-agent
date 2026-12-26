@@ -1,5 +1,6 @@
 import { formatIsoTimestamp } from '../../../utils/formatters.js';
 import { QualityBadge, ReliabilityBadge } from './ReliabilityBadge.jsx';
+import { SafeEducationalSummary } from './SafeEducationalSummary.jsx';
 
 const COMPLETION_STYLES = Object.freeze({
   completed: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
@@ -35,10 +36,7 @@ export function AgentAnalysisResultView({ analysis }) {
   const isComparisonUnreliable =
     comparison?.status === 'available' && comparison?.reliability === 'unreliable';
 
-  const summaryText =
-    analysis.agentSummary ||
-    report?.educational_summary ||
-    'Educational analysis completed without additional narrative text.';
+  const summaryText = analysis.agentSummary || report?.educational_summary || '';
 
   const warnings = Array.isArray(analysis.warnings) ? analysis.warnings : [];
   const missingItems = Array.from(
@@ -118,9 +116,7 @@ export function AgentAnalysisResultView({ analysis }) {
         <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-300">
           Educational Summary
         </h3>
-        <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-slate-100">
-          {summaryText}
-        </p>
+        <SafeEducationalSummary text={summaryText} />
         {report?.recommended_next_step ? (
           <p className="mt-3 border-t border-slate-800 pt-3 text-xs text-slate-300">
             <strong className="text-slate-200">Recommended Next Step:</strong>{' '}
