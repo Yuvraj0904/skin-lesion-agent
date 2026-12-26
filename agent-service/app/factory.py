@@ -14,6 +14,7 @@ from app.api.routes.agent import router as agent_router
 from app.api.routes.comparisons import router as comparisons_router
 from app.api.routes.health import router as health_router
 from app.api.routes.images import router as images_router
+from app.api.routes.reports import router as reports_router
 from app.config.logging import configure_logging
 from app.config.settings import Settings, get_settings
 from app.services.history_repository import UnavailableHistoryRepository
@@ -83,6 +84,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(images_router)
     app.include_router(comparisons_router)
     app.include_router(agent_router)
+    app.include_router(reports_router)
 
     logger.info(
         "Agent service initialized",

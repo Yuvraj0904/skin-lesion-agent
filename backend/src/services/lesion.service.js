@@ -2459,5 +2459,171 @@ export function createLesionService(env, deps = {}) {
         currentRecordId: currentRecord.recordId,
       });
     },
+
+    async generateReportPdf({
+      userId,
+      lesionId,
+      currentRecordId,
+      previousRecordId = null,
+      comparisonId = null,
+      educationalExplanation = '',
+      recommendedNextStep = null,
+      completionStatus = null,
+      analysisTimestamp = null,
+      warnings = [],
+      limitations = [],
+      missingInformation = [],
+    }) {
+      const ownerId = assertAuthenticatedUserId(userId);
+      const lesionDoc = await LesionModel.findOne({ userId: ownerId, lesionId }).lean();
+      if (!lesionDoc) {
+        throw new ApiError({
+          statusCode: HTTP_STATUS.NOT_FOUND,
+          code: 'LESION_NOT_FOUND',
+          message: 'Lesion record was not found.',
+        });
+      }
+
+      const currentRecord = await LesionRecordModel.findOne({
+        userId: ownerId,
+        lesionId: lesionDoc.lesionId,
+        recordId: currentRecordId,
+      }).lean();
+      if (!currentRecord) {
+        throw new ApiError({
+          statusCode: HTTP_STATUS.NOT_FOUND,
+          code: 'RECORD_NOT_FOUND',
+          message: 'Requested lesion image record was not found.',
+        });
+      }
+
+      let previousRecord = null;
+      if (previousRecordId) {
+        if (previousRecordId === currentRecord.recordId) {
+          throw new ApiError({
+            statusCode: HTTP_STATUS.BAD_REQUEST,
+            code: 'DUPLICATE_RECORD_SELECTION',
+            message: 'Previous and current record identifiers must be distinct.',
+          });
+        }
+        previousRecord = await LesionRecordModel.findOne({
+          userId: ownerId,
+          lesionId: lesionDoc.lesionId,
+          recordId: previousRecordId,
+        }).lean();
+        if (!previousRecord) {
+          throw new ApiError({
+            statusCode: HTTP_STATUS.NOT_FOUND,
+            code: 'RECORD_NOT_FOUND',
+            message: 'Referenced previous lesion image record was not found.',
+          });
+        }
+      }
+
+      let comparisonDoc = null;
+      if (comparisonId) {
+        const cmpQuery = {
+          userId: ownerId,
+          lesionId: lesionDoc.lesionId,
+          comparisonId,
+          currentRecordId: currentRecord.recordId,
+        };
+        if (previousRecord) {
+          cmpQuery.previousRecordId = previousRecord.recordId;
+        }
+        comparisonDoc = await LesionComparisonModel.findOne(cmpQuery).lean();
+        if (!comparisonDoc) {
+          throw new ApiError({
+            statusCode: HTTP_STATUS.NOT_FOUND,
+            code: 'COMPARISON_NOT_FOUND',
+            message: 'Referenced comparison record was not found for this lesion record pair.',
+          });
+        }
+      } else {
+        const cmpQuery = {
+          userId: ownerId,
+          lesionId: lesionDoc.lesionId,
+          currentRecordId: currentRecord.recordId,
+        };
+        if (previousRecord) {
+          cmpQuery.previousRecordId = previousRecord.recordId;
+        }
+        comparisonDoc = await LesionComparisonModel.findOne(cmpQuery)
+          .sort({ comparisonTimestamp: -1 })
+          .lean();
+      }
+
+      const safeUserRef = `user_${String(ownerId).slice(-8)}`;
+      const mergedWarnings = Array.from(
+        new Set([
+          ...(Array.isArray(warnings) ? warnings : []),
+          ...(Array.isArray(comparisonDoc?.warnings) ? comparisonDoc.warnings : []),
+        ]),
+      ).slice(0, 50);
+      const mergedLimitations = Array.from(
+        new Set([
+          ...(Array.isArray(limitations) ? limitations : []),
+          ...(Array.isArray(comparisonDoc?.limitations) ? comparisonDoc.limitations : []),
+        ]),
+      ).slice(0, 50);
+
+      const historicalComparison = comparisonDoc
+        ? {
+            status: 'available',
+            reliability: comparisonDoc.reliability,
+            comparison_id: comparisonDoc.comparisonId,
+            previous_record_id: comparisonDoc.previousRecordId,
+            current_record_id: comparisonDoc.currentRecordId,
+            alignment: comparisonDoc.alignment ?? null,
+            detected_differences: comparisonDoc.detectedDifferences ?? null,
+            message:
+              `Longitudinal photographic comparison completed with reliability '${comparisonDoc.reliability}'. ` +
+              'Photographic differences do not confirm biological change.',
+          }
+        : null;
+
+      const reportPayload = {
+        user_reference: safeUserRef,
+        lesion_id: lesionDoc.lesionId,
+        lesion_name: lesionDoc.name || 'Unnamed lesion',
+        current_record_id: currentRecord.recordId,
+        previous_record_id: previousRecord?.recordId ?? comparisonDoc?.previousRecordId ?? null,
+        image_upload_date: currentRecord.uploadTimestamp
+          ? new Date(currentRecord.uploadTimestamp).toISOString()
+          : new Date().toISOString(),
+        previous_image_upload_date: previousRecord?.uploadTimestamp
+          ? new Date(previousRecord.uploadTimestamp).toISOString()
+          : null,
+        image_sha256: currentRecord.imageReference?.sha256 ?? null,
+        analysis_timestamp: analysisTimestamp || new Date().toISOString(),
+        completion_status: completionStatus || 'record_summary',
+        image_quality: sanitizeBoundedPlainData(currentRecord.imageQuality ?? null),
+        visual_features: sanitizeBoundedPlainData(currentRecord.analysisResults ?? null),
+        historical_comparison: sanitizeBoundedPlainData(historicalComparison),
+        educational_explanation:
+          typeof educationalExplanation === 'string' && educationalExplanation.trim()
+            ? educationalExplanation.trim()
+            : 'Computational image metadata summary generated from stored verified record data. ' +
+              'These observations are strictly educational and non-diagnostic.',
+        recommended_next_step:
+          typeof recommendedNextStep === 'string' && recommendedNextStep.trim()
+            ? recommendedNextStep.trim()
+            : 'If you have any concern about a changing, symptomatic, or unusual skin spot, ' +
+              'schedule an evaluation with a qualified healthcare professional or dermatologist.',
+        warnings: mergedWarnings,
+        limitations: mergedLimitations,
+        missing_information: Array.isArray(missingInformation) ? missingInformation.slice(0, 50) : [],
+      };
+
+      const { buffer } = await agentClient.generateReportPdf({
+        userId: ownerId,
+        reportPayload,
+      });
+
+      const safeLesion = String(lesionDoc.lesionId).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 64);
+      const safeRecord = String(currentRecord.recordId).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 64);
+      const filename = `dermaguard-report-${safeLesion}-${safeRecord}.pdf`;
+      return { buffer, filename };
+    },
   };
 }

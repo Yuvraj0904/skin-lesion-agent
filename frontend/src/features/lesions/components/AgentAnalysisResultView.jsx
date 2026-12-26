@@ -14,7 +14,13 @@ function formatStatusLabel(value) {
   return String(value || 'unknown').replaceAll('_', ' ');
 }
 
-export function AgentAnalysisResultView({ analysis }) {
+export function AgentAnalysisResultView({
+  analysis,
+  onDownloadPdf = null,
+  isDownloadingPdf = false,
+  pdfError = '',
+  pdfSuccess = '',
+}) {
   if (!analysis) {
     return null;
   }
@@ -94,8 +100,37 @@ export function AgentAnalysisResultView({ analysis }) {
               </span>
             ) : null}
           </div>
+          {onDownloadPdf ? (
+            <button
+              type="button"
+              onClick={onDownloadPdf}
+              disabled={isDownloadingPdf}
+              aria-busy={isDownloadingPdf}
+              className="mt-1 inline-flex items-center gap-2 rounded-xl border border-indigo-400/50 bg-indigo-600/90 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isDownloadingPdf ? 'Generating PDF...' : 'Download PDF'}
+            </button>
+          ) : null}
         </div>
       </div>
+
+      {pdfError ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-100"
+        >
+          {pdfError}
+        </div>
+      ) : null}
+
+      {pdfSuccess ? (
+        <div
+          role="status"
+          className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-100"
+        >
+          {pdfSuccess}
+        </div>
+      ) : null}
 
       {completionStatus === 'quality_insufficient' ? (
         <div

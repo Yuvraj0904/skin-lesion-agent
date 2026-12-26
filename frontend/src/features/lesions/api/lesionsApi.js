@@ -144,6 +144,59 @@ export function createLesionsApi(getClient = getApiClient) {
       );
       return response.data?.data?.analysis;
     },
+
+    async downloadReportPdf(lesionId, currentRecordId, reportPayload = {}, options = {}) {
+      const client = getClient();
+      const config = {
+        responseType: 'blob',
+        timeout: 45000,
+        headers: { Accept: 'application/pdf, application/json' },
+      };
+      if (options.signal) config.signal = options.signal;
+
+      try {
+        const response = await client.post(
+          API_ENDPOINTS.LESIONS.REPORT_PDF(lesionId, currentRecordId),
+          reportPayload,
+          config,
+        );
+        const disposition = String(
+          response.headers?.['content-disposition'] ||
+            response.headers?.get?.('content-disposition') ||
+            '',
+        );
+        const filenameMatch = disposition.match(/filename="?([a-zA-Z0-9._-]{1,128})"?/i);
+        const safeLesion = String(lesionId).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 48);
+        const safeRecord = String(currentRecordId).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 48);
+        const filename = filenameMatch?.[1] || `dermaguard-report-${safeLesion}-${safeRecord}.pdf`;
+        const responseContentType = String(
+          response.headers?.['content-type'] || response.headers?.get?.('content-type') || '',
+        ).toLowerCase();
+        if (
+          !responseContentType.includes('application/pdf') ||
+          !(response.data instanceof Blob) ||
+          response.data.size === 0
+        ) {
+          throw new Error('The server did not return a valid PDF document.');
+        }
+        return { blob: response.data, filename };
+      } catch (error) {
+        // Axios wraps non-2xx JSON errors in a Blob when responseType === 'blob'.
+        const rawBlob = error?.response?.data;
+        if (rawBlob instanceof Blob && typeof rawBlob.text === 'function') {
+          try {
+            const parsed = JSON.parse(await rawBlob.text());
+            const msg = parsed?.error?.message;
+            if (typeof msg === 'string' && msg.trim()) {
+              error.message = msg.trim();
+            }
+          } catch {
+            // Preserve normalized Axios error message.
+          }
+        }
+        throw error;
+      }
+    },
   };
 }
 

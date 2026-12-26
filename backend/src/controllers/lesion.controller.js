@@ -159,5 +159,30 @@ export function createLesionController(env, lesionDeps = {}) {
         }),
       );
     }),
+
+    downloadReportPdf: asyncHandler(async (req, res) => {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const { buffer, filename } = await lesionService.generateReportPdf({
+        userId: req.user.id,
+        lesionId: req.params.lesionId,
+        currentRecordId: req.params.currentRecordId,
+        previousRecordId:
+          typeof body.previousRecordId === 'string' ? body.previousRecordId.trim() : null,
+        comparisonId: typeof body.comparisonId === 'string' ? body.comparisonId.trim() : null,
+        educationalExplanation: body.educationalExplanation ?? '',
+        recommendedNextStep: body.recommendedNextStep ?? null,
+        completionStatus: body.completionStatus ?? null,
+        analysisTimestamp: body.analysisTimestamp ?? null,
+        warnings: body.warnings ?? [],
+        limitations: body.limitations ?? [],
+        missingInformation: body.missingInformation ?? [],
+      });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+      res.status(HTTP_STATUS.OK).send(buffer);
+    }),
   };
 }

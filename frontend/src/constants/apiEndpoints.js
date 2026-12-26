@@ -15,6 +15,8 @@ export const API_ENDPOINTS = Object.freeze({
       `/lesions/${encodeURIComponent(lesionId)}/records/${encodeURIComponent(recordId)}/image`,
     ANALYZE_RECORD: (lesionId, currentRecordId) =>
       `/lesions/${encodeURIComponent(lesionId)}/records/${encodeURIComponent(currentRecordId)}/analyze`,
+    REPORT_PDF: (lesionId, currentRecordId) =>
+      `/lesions/${encodeURIComponent(lesionId)}/records/${encodeURIComponent(currentRecordId)}/report/pdf`,
     COMPARISONS: (lesionId) => `/lesions/${encodeURIComponent(lesionId)}/comparisons`,
     COMPARISON_DETAIL: (lesionId, comparisonId) =>
       `/lesions/${encodeURIComponent(lesionId)}/comparisons/${encodeURIComponent(comparisonId)}`,

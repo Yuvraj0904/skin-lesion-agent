@@ -47,6 +47,7 @@ const SAFE_4XX_ERROR_CODES = new Set([
   'INVALID_AUTHENTICATED_USER_ID',
   'VALIDATION_ERROR',
   'RATE_LIMIT_EXCEEDED',
+  'REPORT_SAFETY_REJECTED',
 ]);
 
 function isPlainObject(value) {
@@ -94,6 +95,9 @@ function buildPublicRemoteErrorMessage(statusCode, safeCode) {
   }
   if (safeCode === 'CORRUPTED_IMAGE' || safeCode === 'EMPTY_FILE') {
     return 'Uploaded image could not be decoded safely.';
+  }
+  if (safeCode === 'REPORT_SAFETY_REJECTED') {
+    return 'PDF report generation was blocked by medical-safety validation.';
   }
   return 'The image analysis service could not complete this request.';
 }
@@ -558,6 +562,123 @@ export function createAgentClient({
         userId,
         timeoutOverrideMs: analysisTimeoutMs,
       });
+    },
+
+    /**
+     * Request an in-memory, safety-validated educational PDF report from Python agent-service.
+     * Validates PDF content type and %PDF- magic header before returning bytes.
+     */
+    async generateReportPdf({ userId, reportPayload }) {
+      if (!isPlainObject(reportPayload)) {
+        throw new ApiError({
+          statusCode: HTTP_STATUS.BAD_REQUEST,
+          code: 'INVALID_REPORT_PAYLOAD',
+          message: 'Report payload must be a JSON object.',
+        });
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      timer.unref?.();
+
+      let response;
+      try {
+        response = await fetchImpl(`${normalizedBaseUrl}/api/v1/reports/pdf`, {
+          method: 'POST',
+          headers: {
+            ...buildAuthHeaders(userId),
+            'Content-Type': 'application/json',
+            Accept: 'application/pdf, application/json',
+          },
+          body: JSON.stringify(reportPayload),
+          signal: controller.signal,
+        });
+      } catch (error) {
+        clearTimeout(timer);
+        if (error instanceof ApiError) throw error;
+        if (error?.name === 'AbortError') {
+          throw new ApiError({
+            statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
+            code: 'AGENT_SERVICE_TIMEOUT',
+            message: 'PDF report generation timed out. Please try again later.',
+          });
+        }
+        logger?.warn?.('Agent PDF service request failed', { endpoint: '/api/v1/reports/pdf', error });
+        throw new ApiError({
+          statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
+          code: 'AGENT_SERVICE_UNAVAILABLE',
+          message: 'The PDF report service is currently unavailable.',
+        });
+      }
+
+      try {
+        const contentType = String(response.headers?.get?.('content-type') || '').toLowerCase();
+        if (!response.ok) {
+          let json = null;
+          try {
+            const rawText = typeof response.text === 'function' ? await response.text() : '';
+            if (rawText.trim() && contentType.includes('application/json')) {
+              json = JSON.parse(rawText);
+            }
+          } catch {
+            // Leave json null and fall back to safe generic error below.
+          }
+          const remoteErr = isPlainObject(json?.error) ? json.error : {};
+          const rawCode =
+            typeof remoteErr.code === 'string' ? remoteErr.code.trim().toUpperCase() : '';
+          if (
+            response.status === HTTP_STATUS.UNAUTHORIZED ||
+            INTERNAL_AUTH_ERROR_CODES.has(rawCode)
+          ) {
+            logger?.warn?.('Agent PDF service authentication rejected', {
+              statusCode: response.status,
+              remoteCode: rawCode || 'UNAUTHORIZED',
+            });
+            throw new ApiError({
+              statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
+              code: 'AGENT_SERVICE_AUTH_FAILED',
+              message: 'The PDF report service is temporarily unavailable.',
+            });
+          }
+          const safeStatus =
+            response.status >= 400 && response.status < 600
+              ? response.status
+              : HTTP_STATUS.SERVICE_UNAVAILABLE;
+          const safeCode = safeStatus >= 500 ? 'AGENT_SERVICE_ERROR' : sanitizeRemoteCode(rawCode);
+          throw new ApiError({
+            statusCode: safeStatus,
+            code: safeStatus === 504 ? 'AGENT_SERVICE_TIMEOUT' : safeCode,
+            message: buildPublicRemoteErrorMessage(safeStatus, safeCode),
+          });
+        }
+
+        const arrayBuf = await response.arrayBuffer();
+        const buffer = Buffer.from(arrayBuf);
+        const MAX_REPORT_PDF_BYTES = 20 * 1024 * 1024;
+        const hasPdfHeader = buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+        const hasPdfTrailer =
+          buffer.length >= 10 &&
+          buffer.subarray(Math.max(0, buffer.length - 1024)).toString('ascii').includes('%%EOF');
+        if (
+          !contentType.includes('application/pdf') ||
+          !hasPdfHeader ||
+          !hasPdfTrailer ||
+          buffer.length > MAX_REPORT_PDF_BYTES
+        ) {
+          logger?.warn?.('Agent PDF service returned invalid PDF response', {
+            statusCode: response.status,
+            contentType,
+            byteLength: buffer.length,
+          });
+          throw new ApiError({
+            statusCode: HTTP_STATUS.SERVICE_UNAVAILABLE,
+            code: 'INVALID_AGENT_RESPONSE',
+            message: 'The PDF report service returned an invalid document.',
+          });
+        }
+        return { buffer, contentType: 'application/pdf' };
+      } finally {
+        clearTimeout(timer);
+      }
     },
   };
 }

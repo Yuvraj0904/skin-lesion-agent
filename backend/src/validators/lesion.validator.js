@@ -13,6 +13,17 @@ const ALLOWED_COMPARE_FIELDS = new Set([
   'confirmSameLesion',
 ]);
 const ALLOWED_ANALYZE_FIELDS = new Set(['previousRecordId', 'confirmSameLesion']);
+const ALLOWED_REPORT_PDF_FIELDS = new Set([
+  'previousRecordId',
+  'comparisonId',
+  'educationalExplanation',
+  'recommendedNextStep',
+  'completionStatus',
+  'analysisTimestamp',
+  'warnings',
+  'limitations',
+  'missingInformation',
+]);
 export const ALLOWED_ARTIFACT_NAMES = new Set([
   'previous',
   'current',
@@ -255,6 +266,63 @@ export function validateAnalyzeRequestBody(body, req) {
         'confirmSameLesion must be explicitly set as a boolean.',
       ),
     );
+  }
+
+  return errors;
+}
+
+export function validateReportPdfRequestBody(body, req) {
+  if (body === undefined) {
+    return [];
+  }
+  const { isObject, errors } = validateEnvelope(body, req, ALLOWED_REPORT_PDF_FIELDS);
+  if (!isObject) return errors;
+
+  for (const idField of ['previousRecordId', 'comparisonId']) {
+    const val = body[idField];
+    if (val !== undefined && val !== null) {
+      if (typeof val !== 'string' || !SAFE_ID_REGEX.test(val.trim())) {
+        errors.push(makeError('body', idField, `Invalid ${idField} identifier.`));
+      }
+    }
+  }
+
+  if (body.educationalExplanation !== undefined && body.educationalExplanation !== null) {
+    if (typeof body.educationalExplanation !== 'string') {
+      errors.push(makeError('body', 'educationalExplanation', 'educationalExplanation must be a string.'));
+    } else if (body.educationalExplanation.length > 20000) {
+      errors.push(makeError('body', 'educationalExplanation', 'educationalExplanation exceeds maximum length.'));
+    }
+  }
+
+  if (body.recommendedNextStep !== undefined && body.recommendedNextStep !== null) {
+    if (typeof body.recommendedNextStep !== 'string' || body.recommendedNextStep.length > 2000) {
+      errors.push(makeError('body', 'recommendedNextStep', 'recommendedNextStep must be a string up to 2000 characters.'));
+    }
+  }
+
+  for (const strField of ['completionStatus', 'analysisTimestamp']) {
+    const val = body[strField];
+    if (val !== undefined && val !== null) {
+      if (typeof val !== 'string' || val.length > 64) {
+        errors.push(makeError('body', strField, `${strField} must be a string up to 64 characters.`));
+      }
+    }
+  }
+
+  for (const listField of ['warnings', 'limitations', 'missingInformation']) {
+    const val = body[listField];
+    if (val !== undefined && val !== null) {
+      if (!Array.isArray(val) || val.length > 50 || val.some((item) => typeof item !== 'string' || item.length > 1000)) {
+        errors.push(
+          makeError(
+            'body',
+            listField,
+            `${listField} must be an array of up to 50 strings (max 1000 chars each).`,
+          ),
+        );
+      }
+    }
   }
 
   return errors;

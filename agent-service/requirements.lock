@@ -39,6 +39,7 @@ opencv-python-headless==5.1.0.95
 opentelemetry-api==1.46.1
 ormsgpack==1.13.1
 packaging==26.4
+pillow==13.0.0
 pluggy==1.7.0
 pyasn1==0.6.5
 pyasn1_modules==0.4.2
@@ -51,6 +52,7 @@ pytest==9.2.0
 python-dotenv==1.2.4
 python-multipart==0.0.37
 PyYAML==6.0.5
+reportlab==5.2.0
 requests==2.34.2
 requests-toolbelt==1.0.0
 sniffio==1.3.1

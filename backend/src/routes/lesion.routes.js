@@ -15,6 +15,7 @@ import {
   validateLesionAndCurrentRecordParams,
   validateLesionAndRecordParams,
   validateLesionIdParam,
+  validateReportPdfRequestBody,
 } from '../validators/lesion.validator.js';
 
 export function createLesionRoutes(env, deps = {}) {
@@ -107,6 +108,16 @@ export function createLesionRoutes(env, deps = {}) {
       body: validateAnalyzeRequestBody,
     }),
     controller.analyzeRecord,
+  );
+
+  router.post(
+    '/:lesionId/records/:currentRecordId/report/pdf',
+    validateRequest({
+      query: rejectUnexpectedQueryParams([]),
+      params: validateLesionAndCurrentRecordParams,
+      body: validateReportPdfRequestBody,
+    }),
+    controller.downloadReportPdf,
   );
 
   router.post(

@@ -34,21 +34,27 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzeError, setAnalyzeError] = useState('');
   const [activeAnalysis, setActiveAnalysis] = useState(null);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+  const [pdfSuccess, setPdfSuccess] = useState('');
 
   // Generation tokens & AbortControllers prevent stale async responses across A -> B -> A races (H5 / L2).
   const loadEpochRef = useRef(0);
   const uploadEpochRef = useRef(0);
   const compareEpochRef = useRef(0);
   const analysisEpochRef = useRef(0);
+  const pdfEpochRef = useRef(0);
   const activeLesionIdRef = useRef(lesionId);
   const mountedRef = useRef(true);
   const uploadInFlightRef = useRef(false);
   const compareInFlightRef = useRef(false);
   const analyzeInFlightRef = useRef(false);
+  const pdfInFlightRef = useRef(false);
   const detailsAbortRef = useRef(null);
   const uploadAbortRef = useRef(null);
   const compareAbortRef = useRef(null);
   const analyzeAbortRef = useRef(null);
+  const pdfAbortRef = useRef(null);
 
   const isAbortError = (error) =>
     error?.name === 'AbortError' || error?.name === 'CanceledError' || error?.code === 'ERR_CANCELED';
@@ -62,6 +68,8 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
     compareAbortRef.current = null;
     analyzeAbortRef.current?.abort();
     analyzeAbortRef.current = null;
+    pdfAbortRef.current?.abort();
+    pdfAbortRef.current = null;
   }, []);
 
   const resetLesionState = useCallback(() => {
@@ -70,9 +78,11 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
     uploadEpochRef.current += 1;
     compareEpochRef.current += 1;
     analysisEpochRef.current += 1;
+    pdfEpochRef.current += 1;
     uploadInFlightRef.current = false;
     compareInFlightRef.current = false;
     analyzeInFlightRef.current = false;
+    pdfInFlightRef.current = false;
     setDetails(null);
     setActiveComparison(null);
     setActiveAnalysis(null);
@@ -83,8 +93,11 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
     setIsUploading(false);
     setIsComparing(false);
     setIsAnalyzing(false);
+    setIsDownloadingPdf(false);
     setCompareError('');
     setAnalyzeError('');
+    setPdfError('');
+    setPdfSuccess('');
     setNotice('');
     setErrorMessage('');
   }, [abortPendingRequests]);
@@ -355,6 +368,8 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
         return;
       }
       setActiveAnalysis(analysis);
+      setPdfError('');
+      setPdfSuccess('');
       setConfirmModalOpen(false);
       setNotice(
         analysis?.completionStatus === 'quality_insufficient'
@@ -389,6 +404,94 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
         activeLesionIdRef.current === targetLesionId
       ) {
         setIsAnalyzing(false);
+      }
+    }
+  }
+
+  async function handleDownloadReportPdf() {
+    const analysis = visibleAnalysis;
+    if (!analysis || pdfInFlightRef.current) {
+      return;
+    }
+    pdfAbortRef.current?.abort();
+    const controller = new AbortController();
+    pdfAbortRef.current = controller;
+
+    const targetLesionId = lesionId;
+    const requestEpoch = pdfEpochRef.current + 1;
+    pdfEpochRef.current = requestEpoch;
+    pdfInFlightRef.current = true;
+    setIsDownloadingPdf(true);
+    setPdfError('');
+    setPdfSuccess('');
+
+    try {
+      const reportPayload = {
+        previousRecordId: analysis.previousRecordId || undefined,
+        comparisonId: analysis.lesionComparison?.comparison_id || undefined,
+        educationalExplanation:
+          analysis.finalReport?.educational_summary || analysis.agentSummary || '',
+        recommendedNextStep: analysis.finalReport?.recommended_next_step || undefined,
+        completionStatus: analysis.completionStatus || undefined,
+        analysisTimestamp: analysis.analyzedAt || undefined,
+        warnings: Array.isArray(analysis.warnings) ? analysis.warnings : [],
+        limitations: Array.isArray(analysis.finalReport?.limitations)
+          ? analysis.finalReport.limitations
+          : [],
+        missingInformation: Array.isArray(analysis.missingInformation)
+          ? analysis.missingInformation
+          : [],
+      };
+      const { blob, filename } = await lesionsApi.downloadReportPdf(
+        targetLesionId,
+        analysis.currentRecordId,
+        reportPayload,
+        { signal: controller.signal },
+      );
+      if (
+        !mountedRef.current ||
+        pdfEpochRef.current !== requestEpoch ||
+        activeLesionIdRef.current !== targetLesionId
+      ) {
+        return;
+      }
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      setPdfSuccess(`PDF report downloaded (${filename}).`);
+    } catch (error) {
+      if (
+        isAbortError(error) ||
+        !mountedRef.current ||
+        pdfEpochRef.current !== requestEpoch ||
+        activeLesionIdRef.current !== targetLesionId
+      ) {
+        return;
+      }
+      if (error?.statusCode === 401) {
+        handleSessionExpired('Your session has expired. Please sign in again to download reports.');
+        setPdfError('Your session has expired. Please sign in again to download reports.');
+      } else {
+        setPdfError(error?.message || 'Unable to generate PDF report. Please try again.');
+      }
+    } finally {
+      if (pdfAbortRef.current === controller) {
+        pdfAbortRef.current = null;
+      }
+      if (pdfEpochRef.current === requestEpoch) {
+        pdfInFlightRef.current = false;
+      }
+      if (
+        mountedRef.current &&
+        pdfEpochRef.current === requestEpoch &&
+        activeLesionIdRef.current === targetLesionId
+      ) {
+        setIsDownloadingPdf(false);
       }
     }
   }
@@ -603,7 +706,15 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
         </section>
       ) : null}
 
-      {visibleAnalysis ? <AgentAnalysisResultView analysis={visibleAnalysis} /> : null}
+      {visibleAnalysis ? (
+        <AgentAnalysisResultView
+          analysis={visibleAnalysis}
+          onDownloadPdf={handleDownloadReportPdf}
+          isDownloadingPdf={isDownloadingPdf}
+          pdfError={pdfError}
+          pdfSuccess={pdfSuccess}
+        />
+      ) : null}
 
       {visibleComparison ? (
         <ComparisonResultView comparison={visibleComparison} apiBaseUrl={apiBaseUrl} />
