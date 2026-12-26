@@ -7,7 +7,7 @@ export function AppProvider({ children, authApi, lesionsApi }) {
   const value = useMemo(
     () => ({
       appName: 'DermaGuard AI',
-      phase: 'Phase 5 — Historical Lesion Tracking & Comparison',
+      phase: 'Educational Skin Lesion Tracking & Risk Awareness',
       lesionsApi,
     }),
     [lesionsApi],

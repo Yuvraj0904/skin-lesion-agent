@@ -5,18 +5,18 @@ import { useAuth } from '../context/AuthContext.jsx';
 const ARCHITECTURE_LAYERS = [
   {
     title: 'Frontend Presentation Layer',
-    stack: 'React.js + Vite + Tailwind CSS + React Router + Axios',
-    status: 'Auth Integrated',
+    stack: 'React.js + Vite + Tailwind CSS + React Router + Axios — lesion timeline, comparisons, and safe educational reports',
+    status: 'Interactive Web App',
   },
   {
     title: 'Application Backend API',
-    stack: 'Node.js (ESM) + Express.js + Mongoose + Helmet + Rate Limiting',
-    status: 'Auth & Sessions Ready',
+    stack: 'Node.js (ESM) + Express.js + Mongoose — JWT cookie auth, ownership checks, image integrity, and PDF delivery',
+    status: 'Authenticated API',
   },
   {
     title: 'Agentic AI Service',
-    stack: 'Python + FastAPI + Pydantic (LangGraph, Gemini, OpenCV in later phases)',
-    status: 'Foundation Ready',
+    stack: 'Python + FastAPI + OpenCV + LangGraph + Gemini + ReportLab — quality checks, comparison, safety validation, and PDF reports',
+    status: 'AI & Imaging Engine',
   },
 ];
 
@@ -27,14 +27,16 @@ export function HomePage() {
     <div className="space-y-8">
       <section className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 to-slate-950 p-8 shadow-xl">
         <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">
-          Phase 2 — Secure Authentication
+          Educational Tracking &amp; Risk Awareness
         </p>
         <h1 className="mt-2 text-3xl font-bold tracking-tight text-white">
           Agentic AI-Based Skin Lesion Analysis &amp; Risk Awareness System
         </h1>
         <p className="mt-3 max-w-2xl text-sm leading-relaxed text-slate-300">
-          Modular three-tier architecture designed with strict separation of concerns, centralized
-          environment validation, HTTP-only cookie authentication, and non-blocking service boundaries.
+          DermaGuard AI helps you organize timestamped lesion photographs, review computational
+          image quality and experimental visual features, run explicitly confirmed photographic
+          comparisons, and export safety-validated educational PDF reports. Educational awareness
+          only — not a medical diagnostic tool.
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
           {isAuthenticated ? (

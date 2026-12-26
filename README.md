@@ -1,18 +1,20 @@
-# Agentic AI-Based Skin Lesion Analysis and Risk Awareness System
+# DermaGuard AI — Skin Lesion Analysis and Risk Awareness System
 
-A production-minded, modular, security-first three-tier web application designed for educational skin lesion image analysis and risk awareness.
+A modular, security-first three-tier web application for educational skin lesion image organization, computational image-quality and visual-feature inspection, longitudinal photographic comparison, and safety-validated educational PDF report generation.
 
-> **Disclaimer:** This system is strictly an educational and risk-awareness tool. It is **not** a medical device and does not provide clinical diagnoses.
+> **Medical & Educational Disclaimer:** DermaGuard AI is strictly an educational and risk-awareness tool. It is **not** a medical device and does **not** diagnose skin cancer, classify lesions as benign or malignant, compute clinical ABCD scores, measure calibrated physical lesion size, or confirm biological change. Always consult a qualified healthcare professional or dermatologist for evaluation of any skin concern.
 
 ---
 
-## 1. Project Overview
+## 1. Project Purpose & Capabilities
 
-The platform separates user-facing presentation, application security/persistence, and Agentic AI orchestration into independent, horizontally scalable services:
+DermaGuard AI combines a React SPA, an authenticated Node.js/Express API, MongoDB persistence, and a Python/FastAPI imaging and agentic AI service to support:
 
-1. **Frontend (`frontend/`)**: React + Vite + Tailwind CSS SPA providing a clean UI and communicating exclusively with the Application Backend.
-2. **Application Backend (`backend/`)**: Node.js (ES Modules) + Express + Mongoose API gateway handling authentication, authorization, input sanitization, rate limiting, and persistent user/report data (auth and persistence models arrive in Phase 2).
-3. **Agentic AI Service (`agent-service/`)**: Python + FastAPI service hosting future LangGraph workflows, OpenCV image preprocessing tools, and Google Gemini multimodal integration (Phase 3+).
+- **Secure Authentication:** Registration, login, logout, session inspection, `bcryptjs` password hashing, and HTTP-only JWT cookies.
+- **Image Validation & Computational Analysis:** Magic-byte/format validation (JPEG, PNG, WebP), header dimension/pixel guards, blur/brightness/illumination quality checks, aspect-preserving preprocessing, and experimental image-space visual features (pixel units only).
+- **Agentic AI Orchestration:** A single central Gemini orchestrator (`gemini-3.5-flash-lite`) built with LangGraph `StateGraph` and `ToolNode` dynamically invoking seven specialized tools with bounded retries, timeouts, and deterministic safety gating.
+- **Longitudinal Lesion Tracking & Comparison:** Private per-user lesion histories, immutable timestamped image records with SHA-256 integrity checks, explicit same-lesion user confirmation, cautious ORB+RANSAC homography alignment, reliability classification (`reliable` / `limited` / `unreliable`), and six labeled photographic-difference visualization artifacts.
+- **Educational Reports & Secure PDF Export:** Zero-dependency XSS-safe Markdown and simple LaTeX summary rendering in the browser (`SafeEducationalSummary.jsx`) and in-memory, safety-validated ReportLab PDF report generation streamed through the authenticated backend.
 
 ---
 
@@ -20,21 +22,26 @@ The platform separates user-facing presentation, application security/persistenc
 
 ```text
 [ User Browser ]
-       │  HTTPS / HTTP (React + Vite)
+       │  HTTP (development) / HTTPS via TLS proxy (production deployment required)
        ▼
-[ Nginx Reverse Proxy (Optional / Prod) ]
-       │  /api/*
+[ React + Vite Frontend ]  (edge_net, 127.0.0.1:5173 in dev)
+       │  /api/* (HTTP-only JWT cookie + CORS allowlist)
        ▼
-[ Node.js + Express Backend ] ──────► [ MongoDB / MongoDB Atlas ]
-       │  Internal HTTP (strict allowlist)
-       ▼
-[ Python + FastAPI Agent Service ] ──► [ Storage Abstraction / Google Gemini API ]
+[ Node.js + Express Backend ]  (edge_net, db_net, agent_net, 127.0.0.1:5000 in dev)
+       ├──► [ MongoDB 7 ]  (internal-only db_net, no host port)
+       ├──► [ Owner-Scoped Local Storage ]  (backend_storage volume)
+       └──► [ Python + FastAPI Agent Service ]  (private agent_net, no host port)
+                   ├──► OpenCV / NumPy image processing & comparison
+                   ├──► LangGraph + Google Gemini API (gemini-3.5-flash-lite)
+                   └──► ReportLab in-memory PDF generation
 ```
 
-### Key Architectural Boundaries
-- **Service Isolation**: Neither `mongodb` nor `agent-service` is exposed to public browser traffic in Docker Compose; all client traffic enters through the frontend and Express API.
-- **Centralized Configuration**: Each service validates mandatory environment variables at startup and fails fast without logging secrets.
-- **Non-blocking & Stateless Design**: Services avoid in-process session state and apply request timeouts, payload size caps, and rate limiting.
+### Service Responsibilities & Boundaries
+- **Frontend (`frontend/`):** Presentation, protected routing, explicit same-lesion confirmation modal, safe educational summary rendering, and PDF download handling. Communicates exclusively with `backend/`.
+- **Application Backend (`backend/`):** Public API boundary handling HS256 JWT cookie authentication (`node:crypto` in `src/utils/jwt.js`), owner/lesion authorization, zero-dependency bounded multipart upload parsing (`src/middleware/uploadImage.js`), SHA-256 original-image integrity verification, MongoDB persistence, owner-scoped disk storage, and authenticated proxying to `agent-service/`.
+- **Agentic AI Service (`agent-service/`):** Internal FastAPI service with **zero direct MongoDB access**. Executes image quality/preprocessing/feature pipelines, longitudinal comparison, 7-tool LangGraph/Gemini orchestration, medical-safety validation, and in-memory PDF generation.
+- **MongoDB (`mongodb`):** Persistent storage for `users`, `lesions`, `lesion_records`, and `lesion_comparisons`.
+- **Reverse Proxy Reference (`infrastructure/nginx/default.conf.template`):** Provided strictly as a **reference template** for future production/staging deployments. It is **not** wired into `docker-compose.yml`.
 
 ---
 
@@ -42,11 +49,11 @@ The platform separates user-facing presentation, application security/persistenc
 
 | Layer | Technologies |
 | :--- | :--- |
-| **Frontend** | React.js 19, Vite 7, Tailwind CSS 4, React Router 7, Axios, Vitest |
-| **Application Backend** | Node.js (ESM), Express 4, Mongoose 9, Helmet, CORS, `express-rate-limit`, `cookie-parser`, `node:test` + Supertest |
-| **Agentic AI Service** | Python 3.12+ (tested on 3.14.7), FastAPI, Pydantic v2, `pydantic-settings`, Uvicorn, OpenCV (`opencv-python-headless`), NumPy, `python-multipart`, LangGraph, LangChain Core, `langchain-google-genai` (Gemini API), Pytest, HTTPX |
-| **Database & Storage** | MongoDB / MongoDB Atlas, local storage abstraction (extensible to object storage) |
-| **Infrastructure** | Docker, Docker Compose, Nginx reverse proxy template |
+| **Frontend** | React 19, Vite 7, Tailwind CSS 4, React Router 7, Axios, Vitest, Testing Library |
+| **Application Backend** | Node.js (ESM), Express 4, Mongoose 9, `bcryptjs`, `node:crypto` (HS256 JWT), Helmet, CORS, `express-rate-limit`, `cookie-parser`, custom bounded multipart parser, `node:test` + Supertest |
+| **Agentic AI Service** | Python 3.12+ (verified on 3.14.7), FastAPI, Pydantic v2, `pydantic-settings`, Uvicorn, OpenCV (`opencv-python-headless`), NumPy, `python-multipart`, LangGraph, LangChain Core, `langchain-google-genai` (Gemini API), ReportLab `5.2.0`, Pytest, HTTPX |
+| **Database & Storage** | MongoDB 7 (local container or Atlas URI), owner-scoped local filesystem storage (`STORAGE_LOCAL_DIR`) |
+| **Infrastructure** | Docker, Docker Compose (development stack), Nginx template (reference only, not wired into Compose) |
 
 ---
 
@@ -56,17 +63,17 @@ The platform separates user-facing presentation, application security/persistenc
 skin-lesion-agent/
 ├── frontend/
 │   ├── src/
-│   │   ├── components/         # Reusable UI primitives & layout
-│   │   ├── config/             # Centralized VITE_* env validation
-│   │   ├── constants/          # Route & API endpoint constants
-│   │   ├── context/            # React Context state management
-│   │   ├── features/           # Feature-scoped modules (e.g., health/)
+│   │   ├── components/         # Layout & reusable UI primitives
+│   │   ├── config/             # VITE_* environment validation
+│   │   ├── constants/          # Route & API endpoint definitions
+│   │   ├── context/            # AppContext & AuthContext
+│   │   ├── features/           # auth/, health/, lesions/ (incl. SafeEducationalSummary)
 │   │   ├── hooks/              # Custom React hooks
 │   │   ├── pages/              # Route-level page views
-│   │   ├── routes/             # React Router configuration
-│   │   ├── services/           # Axios client & interceptors
+│   │   ├── routes/             # React Router configuration & guards
+│   │   ├── services/           # Axios client configuration
 │   │   └── utils/              # Shared formatting helpers
-│   ├── tests/                  # Vitest + Testing Library tests
+│   ├── tests/                  # Vitest + Testing Library suite
 │   ├── .env.example
 │   ├── Dockerfile
 │   ├── package.json
@@ -74,14 +81,14 @@ skin-lesion-agent/
 ├── backend/
 │   ├── src/
 │   │   ├── config/             # Env validation, Mongoose DB, CORS config
-│   │   ├── constants/          # HTTP status codes & security defaults
-│   │   ├── controllers/        # Thin HTTP request/response handlers
-│   │   ├── middleware/         # Rate limits, NoSQL sanitization, logging, errors
-│   │   ├── models/             # Mongoose schemas (Phase 2+)
-│   │   ├── routes/             # Express route definitions
-│   │   ├── services/           # Business & health-check logic
+│   │   ├── constants/          # HTTP statuses & security defaults
+│   │   ├── controllers/        # auth, health, lesion controllers
+│   │   ├── middleware/         # Auth, rate limits, upload, sanitization, logging, errors
+│   │   ├── models/             # User, Lesion, LesionRecord, LesionComparison
+│   │   ├── routes/             # health, auth, lesion Express routers
+│   │   ├── services/           # auth, health, imageStorage, agentClient, lesion services
 │   │   ├── utils/              # ApiError, ApiResponse, asyncHandler, redacting logger
-│   │   ├── validators/         # Input validation schemas/rules
+│   │   ├── validators/         # Strict request validators
 │   │   └── app.js              # Express app factory
 │   ├── tests/                  # Node test runner + Supertest suite
 │   ├── .env.example
@@ -90,27 +97,31 @@ skin-lesion-agent/
 │   └── server.js
 ├── agent-service/
 │   ├── app/
-│   │   ├── agents/             # LangGraph agents (Phase 3+)
-│   │   ├── api/                # FastAPI routes, middleware, dependencies, exceptions
+│   │   ├── agents/             # Gemini orchestrator, prompts, per-request runtime context
+│   │   ├── api/                # FastAPI dependencies, middleware, exceptions, routes/
+│   │   │   └── routes/         # health.py, images.py, comparisons.py, agent.py, reports.py
 │   │   ├── config/             # Pydantic Settings & JSON redacting logger
-│   │   ├── schemas/            # Strict Pydantic v2 request/response models
-│   │   ├── services/           # Service layer logic
-│   │   ├── tools/              # OpenCV/NumPy validation, quality, preprocessing, segmentation & feature tools
-│   │   ├── utils/              # Sensitive-data redaction utilities
-│   │   ├── workflows/          # LangGraph orchestration workflows (Phase 3+)
-│   │   └── factory.py          # FastAPI app factory
-│   ├── tests/                  # Pytest + FastAPI TestClient suite
+│   │   ├── schemas/            # Strict Pydantic v2 schemas (common, health, images, comparison, agent, report)
+│   │   ├── services/           # health, image_processing, image_comparison, history_repository, reference_comparison, agent_service, pdf_report_service
+│   │   ├── tools/              # image_validation, quality, preprocessing, segmentation, features, comparison, agent_tools, exceptions
+│   │   ├── utils/              # Sensitive-data redaction & path sanitization
+│   │   ├── workflows/          # LangGraph state.py & lesion_analysis_graph.py
+│   │   └── factory.py          # FastAPI app factory & lifespan cleanup
+│   ├── tests/                  # Pytest + TestClient suite (synthetic fixtures)
 │   ├── .env.example
 │   ├── Dockerfile
-│   ├── main.py                 # ASGI & CLI entrypoint
-│   └── requirements.txt
+│   ├── main.py                 # ASGI entrypoint
+│   ├── pytest.ini              # pythonpath = . & testpaths = tests
+│   ├── README.md               # Detailed Python service documentation
+│   ├── requirements.txt        # Direct pinned dependencies
+│   └── requirements.lock       # Full locked transitive dependencies
 ├── infrastructure/
 │   ├── nginx/
-│   │   └── default.conf.template
+│   │   └── default.conf.template  # Reference reverse-proxy template (not wired into Compose)
 │   └── README.md
 ├── .env.example
 ├── .gitignore
-├── docker-compose.yml
+├── docker-compose.yml          # Development-only Compose stack
 └── README.md
 ```
 
@@ -120,182 +131,195 @@ skin-lesion-agent/
 
 - **Node.js** `>= 20.x` and **npm**
 - **Python** `>= 3.12` (with `venv` and `pip`)
-- **MongoDB** (local MongoDB Community Server or MongoDB Atlas URI)
-- **Docker** & **Docker Compose** (optional, for containerized development)
+- **MongoDB 7** (via Docker Compose, local server, or MongoDB Atlas URI)
+- **Docker** & **Docker Compose** (for containerized local development)
+- **Google Gemini API key** (required only for live Guided Analysis calls; unit tests mock Gemini)
 
 ---
 
-## 6. Installation Instructions
+## 6. Installation & Environment Setup
 
-### Frontend
-```bash
+### Install Dependencies (Local / Non-Docker)
+
+```powershell
+# Frontend
 cd frontend
 npm install
-```
-> **Note for Windows Smart App Control users:** `frontend/package.json` includes a `rollup` override to `@rollup/wasm-node` so Vite and Vitest run cleanly even when unsigned native `.node` binaries are restricted by Windows Application Control policies.
 
-### Backend
-```bash
-cd backend
+# Backend
+cd ..\backend
 npm install
-```
 
-### Python Agent Service
-```bash
-cd agent-service
+# Python Agent Service (Windows PowerShell)
+cd ..\agent-service
 python -m venv .venv
-# Linux/macOS: source .venv/bin/activate
-# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.lock
 ```
-- `requirements.txt` pins direct dependencies; `requirements.lock` locks all transitive versions for reproducible local and Docker builds.
 
----
+On Linux/macOS, activate the virtual environment with `source .venv/bin/activate`.
 
-## 7. Environment Variable Setup
+> **Windows Smart App Control note:** `frontend/package.json` includes a `rollup` override to `@rollup/wasm-node` so Vite and Vitest run cleanly even when unsigned native `.node` binaries are restricted.
 
-Never commit `.env` files. Copy each `.env.example` to `.env` and fill in real values:
+### Copy Environment Templates
+
+Never commit `.env` files or expose secret values. Copy the templates and replace placeholders:
+
+```powershell
+# Windows PowerShell
+Copy-Item .env.example .env
+Copy-Item frontend\.env.example frontend\.env
+Copy-Item backend\.env.example backend\.env
+Copy-Item agent-service\.env.example agent-service\.env
+```
 
 ```bash
+# Linux/macOS
 cp .env.example .env
 cp frontend/.env.example frontend/.env
 cp backend/.env.example backend/.env
 cp agent-service/.env.example agent-service/.env
 ```
 
-- **`frontend/.env`**: `VITE_API_BASE_URL` (public URL only; **never** put secrets in `VITE_*` variables).
-- **`backend/.env`**: `PORT`, `NODE_ENV`, `MONGODB_URI`, `JWT_SECRET`, `FRONTEND_URL`, `AGENT_SERVICE_URL`, cookie and rate-limit settings.
-- **`agent-service/.env`**: `ENVIRONMENT`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `ALLOWED_ORIGINS`, `STORAGE_TYPE`, `STORAGE_LOCAL_DIR`, timeout/upload/rate-limit settings.
+### Key Environment Variables
 
-Both `backend` and `agent-service` fail fast at startup if mandatory variables are missing or malformed.
+- **Root `.env` (Docker Compose):**
+  - Database: `MONGO_INITDB_ROOT_USERNAME`, `MONGO_INITDB_ROOT_PASSWORD`, `MONGO_INITDB_DATABASE`, `BACKEND_MONGODB_URI`
+  - Auth & CORS: `JWT_SECRET`, `FRONTEND_URL`, `VITE_API_BASE_URL`
+  - Internal service auth: `INTERNAL_SERVICE_TOKEN` (shared secret required by Compose interpolation)
+  - Gemini & timeouts: `GEMINI_API_KEY`, `GEMINI_MODEL` (Compose fallback: `gemini-3.5-flash-lite`; mandatory in `agent-service/.env`), `AGENT_SERVICE_TIMEOUT_MS` (`30000`), `AGENT_ANALYSIS_TIMEOUT_MS` (`105000`), `REQUEST_TIMEOUT_SECONDS` (`30`), `AGENT_REQUEST_TIMEOUT_SECONDS` (`90`), `GEMINI_TIMEOUT_SECONDS` (`35.0`), `GEMINI_MAX_RETRIES` (`2`), `GEMINI_RETRY_BASE_DELAY_SECONDS` (`1.0`), `GEMINI_RETRY_MAX_DELAY_SECONDS` (`8.0`)
+  - Storage, rate limits & logging: `STORAGE_TYPE` (`local`), `STORAGE_LOCAL_DIR` (`/app/storage`), `BACKEND_STORAGE_LOCAL_DIR` (`/app/storage`), `AUTH_RATE_LIMIT_MAX_REQUESTS` (`10`), `ANALYSIS_RATE_LIMIT_MAX_REQUESTS` (`10`), `LOG_LEVEL` (`info`)
+  - Note: `docker-compose.yml` fixes `NODE_ENV=development` and `ENVIRONMENT=development` for local development. `AGENT_SERVICE_PORT` and `NGINX_PORT` in `.env.example` are reference-only and not published/wired in development Compose.
+- **`frontend/.env`:** `VITE_API_BASE_URL` (public URL only; never put secrets in `VITE_*`).
+- **`backend/.env`:** `NODE_ENV`, `PORT`, `MONGODB_URI`, `JWT_SECRET`, `FRONTEND_URL`, `AGENT_SERVICE_URL`, `AGENT_SERVICE_TIMEOUT_MS`, `AGENT_ANALYSIS_TIMEOUT_MS`, `INTERNAL_SERVICE_TOKEN`, `STORAGE_LOCAL_DIR`, `MAX_UPLOAD_SIZE_MB`, cookie settings, rate-limit settings, `TRUST_PROXY`, `LOG_LEVEL`.
+- **`agent-service/.env`:** See [agent-service/README.md](agent-service/README.md) for the complete variable table (including `RATE_LIMIT_MAX_CLIENTS`, `AGENT_MAX_TOOL_ITERATIONS`, `AGENT_RECURSION_LIMIT`, and image-quality thresholds).
 
----
-
-## 8. Running Each Service Locally
-
-### Frontend
-```bash
-cd frontend
-npm run dev
-# Production build: npm run build
-# Unit tests:       npm test
-```
-Runs at `http://localhost:5173`.
-
-### Backend
-```bash
-cd backend
-npm run dev
-# Production start: npm start
-# Tests:            npm test
-```
-Runs at `http://localhost:5000`.
-
-### Python Agent Service
-```bash
-cd agent-service
-# Ensure .venv is activated
-uvicorn main:app --host 0.0.0.0 --port 8000 --reload --no-access-log
-# Tests: pytest -v
-```
-Runs at `http://localhost:8000`.
+Both `backend` and `agent-service` validate mandatory settings at startup and fail fast without printing secret values.
 
 ---
 
-## 9. Running with Docker Compose (Development)
+## 7. Running the Application
 
-`docker-compose.yml` is strictly for **local development** (hot reload, bind-mounted source folders, non-TLS loopback ports).
+### With Docker Compose (Development)
 
-1. Create root `.env` from `.env.example` and provide strong passwords/secrets.
-2. Start the development stack:
-```bash
+`docker-compose.yml` is strictly for **local development** (bind-mounted source folders, `COOKIE_SECURE: "false"`, hot-reload dev servers, and loopback-only published ports).
+
+```powershell
+# Validate Compose config
+docker compose config --quiet
+
+# Build and start all four services (mongodb, agent-service, backend, frontend)
 docker compose up --build
 ```
+
 - Frontend: `http://127.0.0.1:5173`
-- Backend: `http://127.0.0.1:5000/api/health`
-- **Network Segmentation**: `mongodb` runs on an internal-only `db_net` (no internet egress, reachable only by `backend`); `agent-service` runs on private `agent_net` without host ports; `frontend` sits on `edge_net`.
-- **Production Note**: Production deployments must build static frontend assets, remove dev bind mounts and `--reload` / `npm run dev` commands, enforce `NODE_ENV=production`, `ENVIRONMENT=production`, `COOKIE_SECURE=true`, and terminate TLS at Nginx (`infrastructure/nginx/default.conf.template`).
+- Backend health: `http://127.0.0.1:5000/api/health`
+- `mongodb` (`db_net`, `internal: true`) and `agent-service` (`agent_net`) have **no host ports published**.
+- Health checks govern startup ordering: `backend` waits for healthy `mongodb` and `agent-service`; `frontend` waits for healthy `backend`.
+- On Windows Docker Desktop, bind-mounted file-watching (`node --watch`, Vite HMR) may not reliably receive `inotify` events; restart the affected container after code edits if needed.
+
+### Running Services Individually
+
+```powershell
+# Frontend (http://localhost:5173)
+cd frontend
+npm run dev
+
+# Backend (http://localhost:5000)
+cd backend
+npm run dev
+
+# Agent Service (http://localhost:8000)
+cd agent-service
+.\.venv\Scripts\python.exe -m uvicorn main:app --host 0.0.0.0 --port 8000 --reload --no-access-log
+```
 
 ---
 
-## 10. Health-Check Endpoints
+## 8. API Endpoints
 
-| Service | Method & Path | Purpose |
-| :--- | :--- | :--- |
-| **Backend** | `GET /api/health` | Reports service status (`ok` / `degraded`), uptime, environment, and live MongoDB connection state |
-| **Agent Service** | `GET /health` | Reports service status, environment, configured Gemini model, honest `gemini_configured` flag, storage mode, and uptime |
+### Public Backend API (`backend/`, base path `/api`)
+
+| Group | Method | Path | Auth | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| **Health** | `GET` | `/api/health` | Public | Overall status, uptime, environment, MongoDB state |
+| | `GET` | `/api/health/live` | Public | Liveness probe |
+| | `GET` | `/api/health/ready` | Public | Readiness probe |
+| **Auth** | `POST` | `/api/auth/register` | Public | Create user account (strict rate limit) |
+| | `POST` | `/api/auth/login` | Public | Authenticate and set HTTP-only JWT cookie |
+| | `POST` | `/api/auth/logout` | Public | Clear authentication cookie |
+| | `GET` | `/api/auth/me` | JWT Cookie | Return authenticated user profile |
+| **Lesions** | `POST` | `/api/lesions` | JWT Cookie | Create lesion (metadata-only or with initial image) |
+| | `GET` | `/api/lesions` | JWT Cookie | List authenticated user's lesions |
+| | `GET` | `/api/lesions/:lesionId` | JWT Cookie | Retrieve lesion details, records, and comparisons |
+| | `GET` | `/api/lesions/:lesionId/records` | JWT Cookie | List lesion records chronologically |
+| | `POST` | `/api/lesions/:lesionId/records` | JWT Cookie | Upload a new timestamped lesion image record |
+| | `GET` | `/api/lesions/:lesionId/records/:recordId/image` | JWT Cookie | Stream original image (verified via SHA-256) |
+| | `POST` | `/api/lesions/:lesionId/records/:currentRecordId/analyze` | JWT Cookie | Run Guided Analysis via LangGraph/Gemini (dedicated analysis rate limit) |
+| | `POST` | `/api/lesions/:lesionId/records/:currentRecordId/report/pdf` | JWT Cookie | Generate and stream safety-validated educational PDF report |
+| | `POST` | `/api/lesions/:lesionId/comparisons` | JWT Cookie | Run confirmed longitudinal OpenCV comparison |
+| | `GET` | `/api/lesions/:lesionId/comparisons/:comparisonId` | JWT Cookie | Retrieve stored comparison metadata |
+| | `GET` | `/api/lesions/:lesionId/comparisons/:comparisonId/artifacts/:artifactName` | JWT Cookie | Stream one of 6 labeled comparison PNG artifacts |
+
+### Internal Agent Service API (`agent-service/`, private `agent_net`)
+
+| Method | Path | Auth | Purpose |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/health` | Internal network | Status, model name, `gemini_configured`, storage mode, uptime |
+| `POST` | `/api/v1/images/quality` | Internal network* | Blur, brightness/exposure, and 3×3 illumination assessment |
+| `POST` | `/api/v1/images/preprocess` | Internal network* | Aspect-preserving preprocessing metadata (`BGR -> RGB`) |
+| `POST` | `/api/v1/images/features` | Internal network* | Classical segmentation and experimental visual features |
+| `POST` | `/api/v1/comparisons/compare` | `X-Internal-Service-Token` + `X-Authenticated-User-Id` | Confirmed ORB+RANSAC photographic comparison + artifacts |
+| `POST` | `/agent/analyze` | `X-Internal-Service-Token` (optional `X-Authenticated-User-Id`) | Dynamic 7-tool LangGraph/Gemini educational analysis |
+| `POST` | `/api/v1/reports/pdf` | `X-Internal-Service-Token` | Safety-validated in-memory ReportLab PDF generation |
+
+*\*`/api/v1/images/*` endpoints currently rely on private Docker network isolation rather than `X-Internal-Service-Token`.*
 
 ---
 
-## 11. Security Measures Implemented (Phase 1)
+## 9. Testing Commands
 
-- **HTTP Security Headers**: `helmet` in Express (strict CSP, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `X-Powered-By` disabled, production HSTS) and baseline security headers in FastAPI.
-- **Strict CORS Allowlisting**: Configured via `FRONTEND_URL` (backend) and `ALLOWED_ORIGINS` (agent service); rejects unapproved origins.
-- **Rate Limiting**: `express-rate-limit` general limiter + strict auth/expensive limiter factory in Express; per-minute sliding-window limiter middleware in FastAPI.
-- **Payload & Timeout Protections**: `100kb` JSON/urlencoded limits and HTTP server timeouts in Express; `MAX_UPLOAD_SIZE_MB` enforcement on both `Content-Length` and streamed ASGI bodies (with `REQUEST_TIMEOUT_SECONDS` cooperative asyncio timeout) in FastAPI.
-- **NoSQL Injection & Prototype Pollution Defense**: Defense-in-depth stripping of `$`/`.`/prototype keys in `req.body` and `req.params` (without mutating `req.query`), paired with strict allowlisted query validation. Generic sanitization alone does not prevent NoSQL injection; services must also enforce strict DTOs and explicit Mongoose query construction.
-- **Strict Input Validation**: Centralized validation middleware rejecting unexpected parameters (`VALIDATION_ERROR`) and strict Pydantic v2 `extra="forbid"` schemas in FastAPI.
-- **Centralized Non-Leaking Error Handling**: Uniform JSON error payloads with correlation `requestId` and no stack trace leakage to clients.
-- **Sensitive-Data Redacting Structured Logging**: JSON loggers in both Node.js and Python mask passwords, tokens, JWTs, MongoDB URI credentials, and API keys.
-- **Secure Cookie Defaults**: Centralized helper configuring `httpOnly: true`, `sameSite`, and production `secure: true` ready for Phase 2 JWT cookies.
-- **Container Least Privilege**: Non-root users (`appuser`) in service Dockerfiles.
+```powershell
+# Python agent-service (agent-service/pytest.ini configures pythonpath and testpaths)
+cd agent-service
+.\.venv\Scripts\python.exe -m pytest -v --tb=short
+# Or, with .venv activated:
+pytest -v --tb=short
+
+# Optional live Gemini smoke test (consumes API quota; skipped by default)
+$env:RUN_LIVE_GEMINI_TESTS="1"
+.\.venv\Scripts\python.exe -m pytest -v tests/test_agent_gemini_live.py
+
+# Backend (Node test runner + Supertest)
+cd ..\backend
+npm test
+
+# Frontend (Vitest + production build)
+cd ..\frontend
+npm test
+npm run build
+```
+
+All normal test suites use deterministic synthetic fixtures and mocked Gemini/in-memory stores with zero external API costs.
 
 ---
 
-## 12. Current Implementation Status
+## 10. Security Controls & Medical Safety
 
-- **Completed (Phase 1 — Foundation)**:
-  - Monorepo folder structure for `frontend`, `backend`, `agent-service`, and `infrastructure`
-  - Centralized environment validation and `.env.example` templates
-  - Security middleware, structured redacting logging, and error handling
-  - `GET /api/health` (Express) and `GET /health` (FastAPI) endpoints
-  - Frontend React + Vite + Tailwind + React Router + Axios foundation with System Health UI
-  - Automated unit/integration test suites for all three services
-  - Dockerfiles and development `docker-compose.yml`
-- **Completed (Phase 2 — Authentication)**:
-  - User authentication (JWT in HTTP-only cookies, `bcryptjs`), Mongoose user model & MongoDB integration, protected frontend dashboard flows
-- **Completed (Phase 3 — Python Image Processing Module)**:
-  - OpenCV/NumPy image validation (magic bytes, extension/MIME consistency, header dimension/pixel limits, PNG chunk completeness, safe decode)
-  - Computational image-quality assessment (blur, brightness/exposure, 3x3 illumination uniformity)
-  - Aspect-ratio-preserving preprocessing and explicit BGR/RGB handling
-  - Classical border-referenced Lab ΔE + Otsu segmentation and experimental visual feature extraction (pixel units only, no diagnoses/ABCD scores/physical calibration)
-  - FastAPI endpoints: `POST /api/v1/images/quality`, `POST /api/v1/images/preprocess`, `POST /api/v1/images/features` with bounded worker pool and cooperative cancellation
-  - Comprehensive synthetic-image unit and API integration tests (`52 passed`) and `agent-service/README.md`
-- **Completed (Phase 4 — Agentic AI Orchestration)**:
-  - Single central Gemini orchestrator (`ChatGoogleGenerativeAI` via `langchain-google-genai`) built with LangGraph `StateGraph` + `ToolNode` dynamic tool calling
-  - Exactly 7 registered tools reusing Phase 3 implementations (`image_quality_tool`, `image_preprocessing_tool`, `visual_feature_analysis_tool`, `historical_record_retrieval_tool`, `lesion_image_comparison_tool`, `safety_validation_tool`, `report_generation_tool`)
-  - Request-scoped `AgentRuntimeContext` (zero global state; no raw image bytes in LLM messages), dependency-injected `HistoryRepository` and `ReferenceComparisonProvider` boundaries (MongoDB remains backend-only)
-  - Internal `POST /agent/analyze` endpoint protected by `X-Internal-Service-Token` (fails closed when unset) with strict Pydantic v2 schemas and deterministic non-diagnostic safety validation
-- **Completed (Phase 5 — Historical Lesion Retrieval & Image Comparison)**:
-  - Persistent MongoDB/Mongoose schemas (`Lesion`, `LesionRecord`, `LesionComparison`) with compound owner/lesion unique indexes and immutable timestamped upload history
-  - Owner-scoped local image & comparison-artifact storage (`STORAGE_LOCAL_DIR`, originals written with `flag: 'wx'`, never overwritten, no raw bytes in MongoDB, no raw paths leaked to clients)
-  - Authenticated Node.js APIs (`/api/lesions`, `/api/lesions/:lesionId`, `/api/lesions/:lesionId/records`, `/api/lesions/:lesionId/records/:recordId/image`, `/api/lesions/:lesionId/comparisons`, `/api/lesions/:lesionId/comparisons/:comparisonId`, `/api/lesions/:lesionId/comparisons/:comparisonId/artifacts/:artifactName`)
-  - Python `BackendProvidedHistoryRepository` (zero direct MongoDB access) enforcing user ownership and stable lesion-ID scoping
-  - Modular OpenCV/NumPy longitudinal comparison engine (`app/tools/image_comparison.py`) with independent same-lesion verification, cautious ORB+RANSAC homography alignment with geometric plausibility checks, lighting-compensated CIE Lab ΔE analysis, labeled non-biological visualization artifacts, and `reliable` / `limited` / `unreliable` photographic reliability classification
-  - Internal `POST /api/v1/comparisons/compare` endpoint protected by `X-Internal-Service-Token` + `X-Authenticated-User-Id`
-  - LangGraph integration preserving exact 7 registered tools, deterministic confirmation/ownership gating outside Gemini, and expanded biological-change narrative safety checks
-  - Protected React UI screens: Lesion History (`/lesions`), Individual Lesion Details & Chronological Timeline (`/lesions/:lesionId`), explicit same-lesion confirmation modal, and photographic comparison viewer
-  - Educational tracking & risk-awareness only — **not** a medical diagnostic tool; photographic differences never confirm biological progression, regression, growth, or cancer
+- **Authentication & Authorization:** `bcryptjs` password hashing, HTTP-only JWT cookies (`SameSite` configurable, `Secure` mandatory when `NODE_ENV=production`), strict `userId` ownership scoping on all lesion/record/comparison/artifact/PDF queries.
+- **Internal Service Boundary:** `INTERNAL_SERVICE_TOKEN` protects `/agent/analyze`, `/api/v1/comparisons/compare`, and `/api/v1/reports/pdf` (endpoints fail closed with `503 SERVICE_AUTH_NOT_CONFIGURED` when unset). Internal `401` errors are never relayed as browser session expiry.
+- **File & Integrity Guards:** Magic-byte/MIME/extension checks, header dimension & pixel-bomb limits, bounded worker pool, immutable original uploads (`flag: 'wx'`), and SHA-256 verification when reading original record images.
+- **Report Safety & XSS Defense:** `SafeEducationalSummary.jsx` avoids `dangerouslySetInnerHTML`, raw HTML injection, and unsafe URLs. Python re-validates PDF report content against medical-safety rules **before** rendering (`422 REPORT_SAFETY_REJECTED`), sets `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, and safe `Content-Disposition: attachment` filenames.
+- **HTTP Hardening & Logging:** Helmet headers, strict CORS allowlists, request size/timeout limits, `express-rate-limit` middleware, NoSQL/prototype key stripping, and secret-redacting structured JSON logs.
 
-## 13. Phase 5 — Historical Lesion Architecture & Verification Summary
+---
 
-### Data Ownership & Security
-- Ownership (`userId`) is always derived from the verified HttpOnly JWT cookie session — client-supplied `userId` values are rejected.
-- Python `agent-service` never connects to MongoDB; authorized metadata and image bytes cross strictly over internal HTTP authenticated by `X-Internal-Service-Token` and `X-Authenticated-User-Id`.
-- Longitudinal comparison requires ALL of: matching authenticated `userId`, matching stable `lesionId`, valid distinct `previousRecordId`/`currentRecordId`, and explicit `confirmSameLesion === true` confirmation in the UI and backend. Gemini cannot bypass these checks.
+## 11. Known Limitations
 
-### Image Comparison Methodology & Reliability
-- Reuses Phase 3 validation, blur/brightness/illumination quality checks, preprocessing, and Lab/Otsu segmentation.
-- Uses ORB feature detection + Lowe ratio filtering + RANSAC homography alignment only when geometric plausibility checks pass (inlier count/ratio, positive determinant, bounded scale/area/aspect/perspective).
-- Computes lighting-compensated CIE Lab ΔE visual difference maps (explicitly labeled non-biological and not medically equivalent) and uncalibrated pixel-space shape/boundary metrics (`not_assessable` when segmentation or alignment fails).
-- Reliability ratings describe photographic comparability only: `reliable`, `limited`, or `unreliable`.
-
-### Additional Environment Variables (Phase 5)
-- **Backend (`backend/.env`)**: `STORAGE_LOCAL_DIR` (default `./storage`), `INTERNAL_SERVICE_TOKEN`, `AGENT_SERVICE_TIMEOUT_MS` (default `30000`), `MAX_UPLOAD_SIZE_MB` (default `10`), `AUTH_RATE_LIMIT_MAX_REQUESTS` (default `10`), `ANALYSIS_RATE_LIMIT_MAX_REQUESTS` (default `10`, valid range `1–1000`, independent per-user limit for guided longitudinal analysis).
-- **Agent Service (`agent-service/.env`)**: `INTERNAL_SERVICE_TOKEN` (must match backend for internal comparison and agent endpoints), `GEMINI_TIMEOUT_SECONDS` (default `35.0`), `GEMINI_MAX_RETRIES` (default `2`), `GEMINI_RETRY_BASE_DELAY_SECONDS` (default `1.0`), `GEMINI_RETRY_MAX_DELAY_SECONDS` (default `8.0`).
-
-### Operational Readiness Notes (Unverified Live Infrastructure)
-- **Distributed Rate Limiting (Redis)**: `createGeneralRateLimiter()`, `createStrictRateLimiter()`, and `createAnalysisRateLimiter()` use `express-rate-limit`'s default in-memory store (single-instance only). Redis is not currently a project dependency (`backend/package.json`). Multi-replica deployments must add a shared store (e.g. `rate-limit-redis` + Redis client configured via a validated `REDIS_URL`), attach it to all three limiters with distinct key prefixes (`rl:general:`, `rl:auth:`, `rl:analysis:`), and verify `TRUST_PROXY` behind TLS termination.
-- **MongoDB Concurrency & Atomicity**: Atomic single-document `$inc`/`$max`/`$push` and original-image election (`findOneAndUpdate` with `isOriginal: false` filter) work safely on a single primary, and multi-replica production deployments should run a MongoDB replica set (or MongoDB Atlas) with `retryWrites=true&w=majority` so primary failover and optional future multi-document transactions (replacing compensating rollback on partial upload/comparison failures) are supported.
-- **Live Gemini Smoke Test**: Excluded by default (`-k "not gemini_live"`). Prerequisites to run manually: set `RUN_LIVE_GEMINI_TESTS=1` and a valid non-placeholder `GEMINI_API_KEY`, then run `.\.venv\Scripts\python.exe -m pytest -v tests/test_agent_gemini_live.py`. `GEMINI_API_KEY` is stored as Pydantic `SecretStr`, logger redaction masks API keys/tokens/cookies/JWTs/DB credentials, and raw image bytes/base64 PNG artifacts never enter Gemini messages.
-- **Docker Compose Topology**: [docker-compose.yml](docker-compose.yml) defines development-only builds (`./agent-service`, `./backend`, `./frontend`) with health checks on `mongodb` (`mongosh ping`), `agent-service` (`/health`), and `backend` (`/api/health`); `depends_on` waits for healthy `mongodb` and `agent-service` before starting `backend`, and healthy `backend` before `frontend`. `INTERNAL_SERVICE_TOKEN` is required via Compose fail-fast interpolation (`:?`), and `STORAGE_LOCAL_DIR`, `AUTH_RATE_LIMIT_MAX_REQUESTS`, `ANALYSIS_RATE_LIMIT_MAX_REQUESTS`, `GEMINI_TIMEOUT_SECONDS`, `GEMINI_MAX_RETRIES`, `GEMINI_RETRY_BASE_DELAY_SECONDS`, and `GEMINI_RETRY_MAX_DELAY_SECONDS` are forwarded cleanly with matching defaults. Production deployments must replace dev bind-mounts/`--reload` with built images behind TLS termination (see `infrastructure/nginx/default.conf.template`), `NODE_ENV=production`, `ENVIRONMENT=production`, `COOKIE_SECURE=true`, and strong secrets.
+- **Not for clinical or diagnostic use:** Computational quality heuristics, Lab/Otsu segmentation, experimental visual features, and photographic comparisons are **not** clinically validated and cannot establish diagnoses or biological change.
+- **No Guided Analysis persistence:** Completed Guided Analysis reports live in transient React state only and are cleared on page refresh. Downloading a PDF without an active in-memory analysis generates a summary strictly from stored MongoDB metadata and latest comparison data.
+- **No reference-image dataset:** `ReferenceComparisonProvider` contains only `UnavailableReferenceComparisonProvider`, so non-longitudinal `lesion_image_comparison_tool` calls explicitly report `unavailable`.
+- **No delete/edit endpoints:** Creating lesions, records, comparisons, and PDFs is supported; deleting or editing records/accounts is not implemented.
+- **Development-only Compose & production gaps:** `docker-compose.yml` uses dev servers, bind mounts, and `COOKIE_SECURE: "false"`. `infrastructure/nginx/default.conf.template` is **not** wired into Compose and currently sets `proxy_read_timeout 60s` (shorter than `AGENT_ANALYSIS_TIMEOUT_MS=105000ms` — must be increased before production use).
+- **Single-instance rate limiting & minor startup checks:** Rate limiters use in-memory stores (no Redis); `INTERNAL_SERVICE_TOKEN` is checked at request time rather than startup; `/api/v1/images/*` lack internal token middleware; comparison PNG artifacts do not yet store/verify SHA-256 digests; backend automated tests use in-memory stores rather than a real MongoDB test instance.
+- **Regex safety filter limits:** Automated claim validation is defense-in-depth rather than a semantic guarantee, and negated disclaimer phrasing can occasionally trigger a conservative safety fallback.

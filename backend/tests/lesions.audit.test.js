@@ -566,4 +566,86 @@ describe('Phase 5 Audit Corrections — Backend Regression Suite', () => {
     assert.ok(seenOptions.some((o) => o.returnDocument === 'before'));
     assert.ok(seenOptions.some((o) => o.returnDocument === 'after'));
   });
+
+  it('I-06: restores both originalImageReference and uploadTimestamp when addImageRecord rolls back after election', async () => {
+    const stores = makeAtomicStores();
+    const deletedKeys = [];
+    const baseStorage = createImageStorageService({ baseDir: tempDir });
+    const spyStorage = {
+      ...baseStorage,
+      async deleteIfExists(key) {
+        deletedKeys.push(key);
+        return baseStorage.deleteIfExists(key);
+      },
+    };
+    const svc = createLesionService(env, {
+      ...stores,
+      storageService: spyStorage,
+      agentClient: makeGoodAgentClient(),
+    });
+
+    const created = await svc.createLesion({ userId: USER_A, name: 'Rollback Spot' });
+    const lesionId = created.lesion.lesionId;
+    const originalTimestamp = new Date('2025-01-15T10:30:00.000Z');
+    stores.lesions[0].uploadTimestamp = new Date(originalTimestamp);
+
+    // 1. Failure during LesionRecordModel.create after electing first image
+    const origRecordCreate = stores.LesionRecordModel.create;
+    stores.LesionRecordModel.create = async () => {
+      throw new Error('FIRST_RECORD_CREATE_FAIL');
+    };
+    await assert.rejects(
+      () => svc.addImageRecord({ userId: USER_A, lesionId, imageFile: pngFile(TINY_PNG, 'first-fail.png') }),
+      /FIRST_RECORD_CREATE_FAIL/,
+    );
+    assert.equal(stores.lesions[0].originalImageReference, null);
+    assert.equal(new Date(stores.lesions[0].uploadTimestamp).toISOString(), originalTimestamp.toISOString());
+    assert.equal(stores.lesions[0].recordCount, 0);
+    assert.equal(stores.records.length, 0);
+    assert.equal(deletedKeys.length, 1);
+    assert.equal(await baseStorage.exists(deletedKeys[0]), false);
+    stores.LesionRecordModel.create = origRecordCreate;
+
+    // 2. Failure during parent LesionModel $inc update after electing first image
+    const origFindAndUpdate = stores.LesionModel.findOneAndUpdate;
+    stores.LesionModel.findOneAndUpdate = async (q, update, opts) => {
+      if (update.$inc) throw new Error('FIRST_PARENT_UPDATE_FAIL');
+      return origFindAndUpdate(q, update, opts);
+    };
+    await assert.rejects(
+      () => svc.addImageRecord({ userId: USER_A, lesionId, imageFile: pngFile(TINY_PNG, 'first-parent-fail.png') }),
+      /FIRST_PARENT_UPDATE_FAIL/,
+    );
+    assert.equal(stores.lesions[0].originalImageReference, null);
+    assert.equal(new Date(stores.lesions[0].uploadTimestamp).toISOString(), originalTimestamp.toISOString());
+    assert.equal(stores.lesions[0].recordCount, 0);
+    assert.equal(stores.records.length, 0);
+    assert.equal(deletedKeys.length, 2);
+    stores.LesionModel.findOneAndUpdate = origFindAndUpdate;
+
+    // 3. Subsequent successful first-image creation elects original and updates uploadTimestamp
+    const firstOk = await svc.addImageRecord({ userId: USER_A, lesionId, imageFile: pngFile(TINY_PNG, 'first-ok.png') });
+    assert.equal(firstOk.record.isOriginal, true);
+    assert.equal(stores.lesions[0].recordCount, 1);
+    assert.ok(stores.lesions[0].originalImageReference);
+    const electedStorageKey = stores.lesions[0].originalImageReference.storageKey;
+    const electedTimestampIso = new Date(stores.lesions[0].uploadTimestamp).toISOString();
+    assert.notEqual(electedTimestampIso, originalTimestamp.toISOString());
+
+    // 4. Subsequent image failure rolls back file/record without disturbing elected original or uploadTimestamp
+    stores.LesionRecordModel.create = async () => {
+      throw new Error('SECOND_RECORD_CREATE_FAIL');
+    };
+    await assert.rejects(
+      () => svc.addImageRecord({ userId: USER_A, lesionId, imageFile: pngFile(TINY_PNG, 'second-fail.png') }),
+      /SECOND_RECORD_CREATE_FAIL/,
+    );
+    assert.equal(stores.lesions[0].originalImageReference.storageKey, electedStorageKey);
+    assert.equal(new Date(stores.lesions[0].uploadTimestamp).toISOString(), electedTimestampIso);
+    assert.equal(stores.lesions[0].recordCount, 1);
+    assert.equal(stores.records.length, 1);
+    assert.equal(deletedKeys.length, 3);
+    assert.equal(await baseStorage.exists(deletedKeys[2]), false);
+    stores.LesionRecordModel.create = origRecordCreate;
+  });
 });

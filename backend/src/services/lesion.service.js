@@ -2007,6 +2007,7 @@ export function createLesionService(env, deps = {}) {
 
       // 2. Atomically elect at most ONE original record when lesion was metadata-only (H2).
       let claimedOriginal = false;
+      let previousUploadTimestamp;
       try {
         const elected = await LesionModel.findOneAndUpdate(
           {
@@ -2023,6 +2024,9 @@ export function createLesionService(env, deps = {}) {
           { returnDocument: 'before' },
         );
         claimedOriginal = Boolean(elected);
+        if (elected) {
+          previousUploadTimestamp = elected.uploadTimestamp;
+        }
       } catch (electionError) {
         await cleanupWrittenFiles(writtenKeys, { operation: 'addImageRecord:electOriginal', lesionId });
         throw electionError;
@@ -2083,13 +2087,17 @@ export function createLesionService(env, deps = {}) {
         }
         if (claimedOriginal) {
           try {
+            const revertFields = { originalImageReference: null };
+            if (previousUploadTimestamp !== undefined) {
+              revertFields.uploadTimestamp = previousUploadTimestamp;
+            }
             await LesionModel.findOneAndUpdate(
               {
                 userId: ownerId,
                 lesionId: existingLesion.lesionId,
                 'originalImageReference.storageKey': imageReference.storageKey,
               },
-              { $set: { originalImageReference: null } },
+              { $set: revertFields },
             );
           } catch (revertError) {
             logger?.error?.('Failed to revert claimed originalImageReference', {
