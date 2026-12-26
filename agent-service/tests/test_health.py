@@ -226,3 +226,44 @@ async def test_request_timeout_returns_504_with_request_id_and_headers() -> None
     assert start_msg["status"] == 504
     assert payload["error"]["code"] == "REQUEST_TIMEOUT"
     assert payload["error"]["request_id"] == "timeout-check-01"
+
+
+@pytest.mark.anyio
+async def test_request_guard_applies_longer_timeout_only_to_agent_analyze() -> None:
+    async def medium_slow_app(scope, receive, send):
+        _ = (scope, receive)
+        await asyncio.sleep(0.12)
+        response = JSONResponse({"ok": True})
+        await response(scope, receive, send)
+
+    guarded = RequestGuardMiddleware(
+        medium_slow_app,
+        max_request_bytes=1024,
+        request_timeout_seconds=0.05,
+        agent_request_timeout_seconds=0.5,
+    )
+
+    async def run_path(target_path: str, req_id: str):
+        sent = []
+
+        async def noop_receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def capture_send(message):
+            sent.append(message)
+
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": target_path,
+            "headers": [(b"x-request-id", req_id.encode("ascii"))],
+            "client": ("127.0.0.1", 12345),
+        }
+        await guarded(scope, noop_receive, capture_send)
+        return next(msg for msg in sent if msg["type"] == "http.response.start")["status"]
+
+    # Non-agent paths stay bound by request_timeout_seconds (0.05s)
+    assert await run_path("/api/v1/images/quality", "timeout-img-01") == 504
+    assert await run_path("/health", "timeout-hlt-01") == 504
+    # /agent/analyze receives agent_request_timeout_seconds (0.5s)
+    assert await run_path("/agent/analyze", "timeout-agt-01") == 200

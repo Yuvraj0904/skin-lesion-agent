@@ -100,7 +100,8 @@ function makeAtomicStores() {
         }
       }
       doc.updatedAt = new Date();
-      return opts.new ? doc : before;
+      const returnAfter = opts.returnDocument ? opts.returnDocument === 'after' : Boolean(opts.new);
+      return returnAfter ? doc : before;
     },
     async deleteOne(q) {
       const idx = col.findIndex((d) => matches(d, q));
@@ -530,5 +531,39 @@ describe('Phase 5 Audit Corrections — Backend Regression Suite', () => {
       confirmSameLesion: true,
     });
     assert.equal(eqCmp.reliability, 'reliable');
+  });
+
+  it('uses Mongoose returnDocument option instead of deprecated new option on findOneAndUpdate', async () => {
+    const stores = makeAtomicStores();
+    const seenOptions = [];
+    const orig = stores.LesionModel.findOneAndUpdate;
+    stores.LesionModel.findOneAndUpdate = async (q, update, opts) => {
+      seenOptions.push(opts);
+      return orig(q, update, opts);
+    };
+    const svc = createLesionService(env, {
+      ...stores,
+      storageService: createImageStorageService({ baseDir: tempDir }),
+      agentClient: makeGoodAgentClient(),
+    });
+
+    const created = await svc.createLesion({ userId: USER_A, name: 'Mongoose Option Check' });
+    const r1 = await svc.addImageRecord({ userId: USER_A, lesionId: created.lesion.lesionId, imageFile: pngFile() });
+    const r2 = await svc.addImageRecord({ userId: USER_A, lesionId: created.lesion.lesionId, imageFile: pngFile() });
+    await svc.requestComparison({
+      userId: USER_A,
+      lesionId: created.lesion.lesionId,
+      previousRecordId: r1.record.recordId,
+      currentRecordId: r2.record.recordId,
+      confirmSameLesion: true,
+    });
+
+    assert.ok(seenOptions.length >= 4);
+    for (const opts of seenOptions) {
+      assert.equal('new' in opts, false, 'Must not pass deprecated Mongoose { new } option');
+      assert.ok(opts.returnDocument === 'before' || opts.returnDocument === 'after');
+    }
+    assert.ok(seenOptions.some((o) => o.returnDocument === 'before'));
+    assert.ok(seenOptions.some((o) => o.returnDocument === 'after'));
   });
 });

@@ -71,6 +71,44 @@ describe('Backend Environment Validation', () => {
     );
   });
 
+  it('validates AGENT_ANALYSIS_TIMEOUT_MS independently and verifies docker-compose forwarding', async () => {
+    const defaulted = loadEnv(VALID_BASE_ENV);
+    assert.equal(defaulted.agentServiceTimeoutMs, 30000);
+    assert.equal(defaulted.agentAnalysisTimeoutMs, 105000);
+
+    const custom = loadEnv({
+      ...VALID_BASE_ENV,
+      AGENT_SERVICE_TIMEOUT_MS: '20000',
+      AGENT_ANALYSIS_TIMEOUT_MS: '110000',
+    });
+    assert.equal(custom.agentServiceTimeoutMs, 20000);
+    assert.equal(custom.agentAnalysisTimeoutMs, 110000);
+
+    for (const invalid of ['1000', '200000', 'abc', '0']) {
+      assert.throws(
+        () => loadEnv({ ...VALID_BASE_ENV, AGENT_ANALYSIS_TIMEOUT_MS: invalid }),
+        ConfigurationError,
+        `Expected invalid AGENT_ANALYSIS_TIMEOUT_MS "${invalid}" to throw`,
+      );
+    }
+
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+    const composeContent = await fs.readFile(path.join(repoRoot, 'docker-compose.yml'), 'utf8');
+    const rootExample = await fs.readFile(path.join(repoRoot, '.env.example'), 'utf8');
+    for (const line of [
+      'REQUEST_TIMEOUT_SECONDS: ${REQUEST_TIMEOUT_SECONDS:-30}',
+      'AGENT_REQUEST_TIMEOUT_SECONDS: ${AGENT_REQUEST_TIMEOUT_SECONDS:-90}',
+      'GEMINI_TIMEOUT_SECONDS: ${GEMINI_TIMEOUT_SECONDS:-35.0}',
+      'GEMINI_MAX_RETRIES: ${GEMINI_MAX_RETRIES:-2}',
+      'AGENT_SERVICE_TIMEOUT_MS: ${AGENT_SERVICE_TIMEOUT_MS:-30000}',
+      'AGENT_ANALYSIS_TIMEOUT_MS: ${AGENT_ANALYSIS_TIMEOUT_MS:-105000}',
+    ]) {
+      assert.ok(composeContent.includes(line), `docker-compose.yml missing: ${line}`);
+    }
+    assert.ok(rootExample.includes('AGENT_ANALYSIS_TIMEOUT_MS=105000'));
+    assert.ok(rootExample.includes('AGENT_REQUEST_TIMEOUT_SECONDS=90'));
+  });
+
   it('fails when MONGODB_URI is missing or has invalid protocol', () => {
     const { MONGODB_URI: _removed, ...incomplete } = VALID_BASE_ENV;
     assert.throws(() => loadEnv(incomplete), ConfigurationError);

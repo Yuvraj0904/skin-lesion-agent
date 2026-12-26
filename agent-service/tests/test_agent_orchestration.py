@@ -914,3 +914,759 @@ def test_invalid_and_oversized_uploads_skip_gemini_and_non_ascii_token_returns_4
         )
         assert r_unconf.status_code == 503
         assert r_unconf.json()["error"]["code"] == "GEMINI_NOT_CONFIGURED"
+
+
+def test_create_gemini_chat_model_omits_temperature_for_fixed_sampling_and_disables_sdk_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import warnings
+    from app.agents import orchestrator
+
+    captured_kwargs: dict[str, Any] = {}
+
+    class FakeChatGoogleGenerativeAI:
+        def __init__(self, **kwargs: Any) -> None:
+            captured_kwargs.update(kwargs)
+
+    monkeypatch.setattr(orchestrator, "ChatGoogleGenerativeAI", FakeChatGoogleGenerativeAI)
+
+    fixed_settings = _make_settings(
+        GEMINI_MODEL="gemini-3.5-flash-lite",
+        GEMINI_TIMEOUT_SECONDS="35",
+        GEMINI_MAX_RETRIES="2",
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        orchestrator.create_gemini_chat_model(fixed_settings)
+
+    assert not any("temperature" in str(w.message).lower() for w in caught)
+    assert captured_kwargs["model"] == "gemini-3.5-flash-lite"
+    assert "temperature" not in captured_kwargs
+    assert captured_kwargs["timeout"] == 35.0
+    # max_retries=1 disables hidden SDK retries so invoke_model_with_retry is the sole retry owner.
+    assert captured_kwargs["max_retries"] == 1
+
+    captured_kwargs.clear()
+    standard_settings = _make_settings(GEMINI_MODEL="gemini-2.5-flash")
+    orchestrator.create_gemini_chat_model(standard_settings)
+    assert captured_kwargs["model"] == "gemini-2.5-flash"
+    assert captured_kwargs["temperature"] == 0
+    assert captured_kwargs["max_retries"] == 1
+
+
+@pytest.mark.anyio
+async def test_invoke_model_with_retry_handles_transient_503_429_and_non_retryable_errors() -> None:
+    from app.agents.orchestrator import invoke_model_with_retry
+
+    class FakeHttpError(Exception):
+        def __init__(self, message: str, *, status_code: int, headers: dict[str, str] | None = None) -> None:
+            super().__init__(message)
+            self.status_code = status_code
+            self.headers = headers or {}
+
+    class SequenceModel:
+        def __init__(self, outcomes: list[Any]) -> None:
+            self._outcomes = list(outcomes)
+            self.attempts = 0
+
+        async def ainvoke(self, messages: list[Any], config: Any = None) -> Any:
+            _ = (messages, config)
+            self.attempts += 1
+            item = self._outcomes.pop(0)
+            if isinstance(item, BaseException):
+                raise item
+            return item
+
+    # 1. Transient 503 followed by success
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    model_503 = SequenceModel([FakeHttpError("Service Unavailable", status_code=503), AIMessage(content="ok")])
+    res, retries = await invoke_model_with_retry(
+        model_503,
+        [],
+        config={},
+        request_id="req-retry-503",
+        per_call_timeout_seconds=10.0,
+        max_retries=2,
+        base_delay_seconds=1.0,
+        max_delay_seconds=8.0,
+        sleep_fn=fake_sleep,
+        jitter_fn=lambda cap: cap * 0.5,
+    )
+    assert res.content == "ok"
+    assert retries == 1
+    assert model_503.attempts == 2
+    assert len(sleeps) == 1 and 0.5 <= sleeps[0] <= 1.0
+
+    # 2. Retryable 429 respects Retry-After header
+    sleeps.clear()
+    model_429 = SequenceModel(
+        [FakeHttpError("Too Many Requests", status_code=429, headers={"Retry-After": "2.5"}), AIMessage(content="recovered")]
+    )
+    res, retries = await invoke_model_with_retry(
+        model_429,
+        [],
+        config={},
+        request_id="req-retry-429",
+        per_call_timeout_seconds=10.0,
+        max_retries=2,
+        base_delay_seconds=1.0,
+        max_delay_seconds=8.0,
+        sleep_fn=fake_sleep,
+    )
+    assert res.content == "recovered"
+    assert retries == 1
+    assert sleeps == [2.5]
+
+    # 3. Non-retryable cases fail on first attempt with zero sleep
+    non_retryable_cases = [
+        FakeHttpError("You exceeded your current quota, check your plan and billing.", status_code=429),
+        FakeHttpError("Daily limit exceeded", status_code=429),
+        FakeHttpError("API key not valid", status_code=401),
+        FakeHttpError("Permission denied", status_code=403),
+        FakeHttpError("Invalid argument: bad model", status_code=400),
+    ]
+    for exc in non_retryable_cases:
+        sleeps.clear()
+        model_fail = SequenceModel([exc])
+        with pytest.raises(FakeHttpError):
+            await invoke_model_with_retry(
+                model_fail,
+                [],
+                config={},
+                request_id="req-no-retry",
+                per_call_timeout_seconds=10.0,
+                max_retries=2,
+                sleep_fn=fake_sleep,
+            )
+        assert model_fail.attempts == 1, f"Should not retry: {exc}"
+        assert sleeps == []
+
+    # 4. Max attempts exhausted raises cleanly without unbounded multiplication
+    sleeps.clear()
+    model_exhausted = SequenceModel(
+        [
+            FakeHttpError("503 Unavailable", status_code=503),
+            FakeHttpError("503 Unavailable", status_code=503),
+            FakeHttpError("503 Unavailable", status_code=503),
+            AIMessage(content="unreachable"),
+        ]
+    )
+    with pytest.raises(FakeHttpError):
+        await invoke_model_with_retry(
+            model_exhausted,
+            [],
+            config={},
+            request_id="req-exhausted",
+            per_call_timeout_seconds=10.0,
+            max_retries=2,
+            base_delay_seconds=0.5,
+            sleep_fn=fake_sleep,
+            jitter_fn=lambda _: 0.0,
+        )
+    assert model_exhausted.attempts == 3
+    assert len(sleeps) == 2
+
+    # 5. Workflow deadline reached during computed backoff skips sleep and raises TimeoutError (-> MODEL_TIMEOUT 504)
+    sleeps.clear()
+    model_deadline = SequenceModel(
+        [FakeHttpError("503 Unavailable", status_code=503)]
+    )
+    now_value = 100.0
+    with pytest.raises(TimeoutError) as timeout_exc:
+        await invoke_model_with_retry(
+            model_deadline,
+            [],
+            config={},
+            request_id="req-deadline",
+            per_call_timeout_seconds=10.0,
+            max_retries=2,
+            base_delay_seconds=6.0,
+            max_delay_seconds=8.0,
+            workflow_deadline=now_value + 2.0,
+            monotonic_fn=lambda: now_value,
+            sleep_fn=fake_sleep,
+            jitter_fn=lambda _: 0.0,
+        )
+    assert sleeps == []
+    assert classify_gemini_error(timeout_exc.value).code == "MODEL_TIMEOUT"
+    assert classify_gemini_error(timeout_exc.value).status_code == 504
+
+    # 6. Cancellation during retry sleep propagates immediately without retrying
+    async def cancelling_sleep(_delay: float) -> None:
+        raise asyncio.CancelledError()
+
+    model_cancel = SequenceModel([FakeHttpError("503 Unavailable", status_code=503), AIMessage(content="never")])
+    with pytest.raises(asyncio.CancelledError):
+        await invoke_model_with_retry(
+            model_cancel,
+            [],
+            config={},
+            request_id="req-cancel",
+            per_call_timeout_seconds=10.0,
+            max_retries=2,
+            sleep_fn=cancelling_sleep,
+        )
+    assert model_cancel.attempts == 1
+
+
+@pytest.mark.anyio
+async def test_langgraph_preserves_prior_tool_results_after_transient_llm_503(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.workflows import lesion_analysis_graph
+
+    raw = encode_bgr(make_symmetric_circle_lesion(256, 256, radius=55), ".png")
+    injected = {"failed_once": False, "llm_calls": 0}
+
+    async def fast_sleep(_delay: float) -> None:
+        return None
+
+    orig_invoke_retry = lesion_analysis_graph.invoke_model_with_retry
+
+    async def patched_invoke_retry(*args: Any, **kwargs: Any) -> tuple[Any, int]:
+        kwargs["sleep_fn"] = fast_sleep
+        kwargs["jitter_fn"] = lambda _: 0.0
+        return await orig_invoke_retry(*args, **kwargs)
+
+    monkeypatch.setattr(lesion_analysis_graph, "invoke_model_with_retry", patched_invoke_retry)
+
+    class Transient503Error(Exception):
+        status_code = 503
+
+    def handler(messages: list[BaseMessage], step: int) -> AIMessage | Exception:
+        injected["llm_calls"] += 1
+        if step == 0:
+            return AIMessage(
+                content="",
+                tool_calls=[{"name": "image_quality_tool", "args": {}, "id": "call_q_once"}],
+            )
+        if step == 1 and not injected["failed_once"]:
+            injected["failed_once"] = True
+            return Transient503Error("Service Unavailable")
+        if step == 1:
+            q_payload = _last_tool_payload(messages, "image_quality_tool")
+            assert q_payload is not None and "overall_status" in q_payload
+            return AIMessage(
+                content="",
+                tool_calls=[{"name": "safety_validation_tool", "args": {}, "id": "call_s"}],
+            )
+        if step == 2:
+            return AIMessage(
+                content="",
+                tool_calls=[{"name": "report_generation_tool", "args": {}, "id": "call_r"}],
+            )
+        return AIMessage(
+            content="Quality was assessed safely. This is educational information, not a medical diagnosis."
+        )
+
+    fake_model = ScriptedFakeChatModel(handler)
+    graph = build_lesion_analysis_graph(fake_model)  # type: ignore[arg-type]
+    executor = BoundedImageExecutor(max_workers=2, max_queue=2)
+    try:
+        ctx = _make_ctx(
+            raw,
+            executor=executor,
+            settings=_make_settings(
+                GEMINI_MAX_RETRIES="2",
+                GEMINI_RETRY_BASE_DELAY_SECONDS="0.01",
+                GEMINI_RETRY_MAX_DELAY_SECONDS="0.05",
+            ),
+        )
+        result = await run_lesion_analysis_workflow(graph=graph, ctx=ctx)
+    finally:
+        executor.shutdown()
+
+    assert injected["failed_once"] is True
+    # Quality tool ran exactly ONCE despite the transient 503 on the next LLM turn.
+    assert result.tools_executed.count("image_quality_tool") == 1
+    assert "safety_validation_tool" in result.tools_executed
+    assert "report_generation_tool" in result.tools_executed
+    assert result.image_quality is not None
+    assert result.completion_status in ("completed", "completed_with_warnings")
+    assert result.safety_validation.passed is True
+
+
+def test_extract_retry_after_seconds_validates_and_does_not_clamp() -> None:
+    import email.utils
+    from datetime import datetime, timedelta, timezone
+    from app.agents.orchestrator import extract_retry_after_seconds
+
+    class HeaderErr(Exception):
+        def __init__(self, headers: dict[str, Any]) -> None:
+            super().__init__("rate limited")
+            self.headers = headers
+
+    # 1. Valid numeric Retry-After (including 0 and values exceeding caller max_delay_seconds)
+    assert extract_retry_after_seconds(HeaderErr({"Retry-After": "2.5"})) == 2.5
+    assert extract_retry_after_seconds(HeaderErr({"retry-after": "0"})) == 0.0
+    assert extract_retry_after_seconds(HeaderErr({"retry-after": 0})) == 0.0
+    assert extract_retry_after_seconds(HeaderErr({"RETRY-AFTER": "3"})) == 3.0
+    # Valid oversized value MUST NOT be silently clamped to a shorter delay.
+    assert extract_retry_after_seconds(HeaderErr({"Retry-After": "30"}), max_delay_seconds=8.0) == 30.0
+
+    # 2. Valid future HTTP-date Retry-After
+    future_http_date = email.utils.format_datetime(
+        datetime.now(timezone.utc) + timedelta(seconds=5),
+        usegmt=True,
+    )
+    parsed_date_delay = extract_retry_after_seconds(HeaderErr({"Retry-After": future_http_date}))
+    assert parsed_date_delay is not None and 1.0 <= parsed_date_delay <= 6.0
+
+    # 3-6. Reject nan, inf, -inf, negative, empty, malformed, and past HTTP-date values
+    past_http_date = email.utils.format_datetime(
+        datetime.now(timezone.utc) - timedelta(seconds=10),
+        usegmt=True,
+    )
+    invalid_values: list[Any] = [
+        "nan",
+        "NaN",
+        "inf",
+        "-inf",
+        "Infinity",
+        "-Infinity",
+        "1e309",
+        "-1",
+        "-0.01",
+        "",
+        "   ",
+        "not-a-date",
+        "1_5",
+        past_http_date,
+        True,
+        ["5"],
+        None,
+    ]
+    for bad in invalid_values:
+        assert extract_retry_after_seconds(HeaderErr({"Retry-After": bad})) is None, (
+            f"Expected None for invalid Retry-After={bad!r}"
+        )
+
+
+@pytest.mark.anyio
+async def test_invoke_model_with_retry_retry_after_edge_cases() -> None:
+    from app.agents.orchestrator import invoke_model_with_retry
+
+    class FakeHttpError(Exception):
+        def __init__(self, message: str, *, status_code: int, headers: dict[str, Any] | None = None) -> None:
+            super().__init__(message)
+            self.status_code = status_code
+            self.headers = headers or {}
+
+    class SequenceModel:
+        def __init__(self, outcomes: list[Any]) -> None:
+            self._outcomes = list(outcomes)
+            self.attempts = 0
+
+        async def ainvoke(self, messages: list[Any], config: Any = None) -> Any:
+            _ = (messages, config)
+            self.attempts += 1
+            item = self._outcomes.pop(0)
+            if isinstance(item, BaseException):
+                raise item
+            return item
+
+    sleeps: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    # Valid Retry-After larger than configured max_delay_seconds skips retry & propagates original error.
+    oversized_err = FakeHttpError("Too Many Requests", status_code=429, headers={"Retry-After": "30"})
+    model_oversized = SequenceModel([oversized_err, AIMessage(content="must not retry early")])
+    with pytest.raises(FakeHttpError) as exc_over:
+        await invoke_model_with_retry(
+            model_oversized,
+            [],
+            config={},
+            request_id="req-ra-over-max",
+            per_call_timeout_seconds=10.0,
+            max_retries=2,
+            base_delay_seconds=1.0,
+            max_delay_seconds=8.0,
+            sleep_fn=fake_sleep,
+        )
+    assert exc_over.value is oversized_err
+    assert model_oversized.attempts == 1
+    assert sleeps == []
+
+    # Valid Retry-After larger than remaining workflow deadline skips retry & propagates original error.
+    deadline_ra_err = FakeHttpError("Service Unavailable", status_code=503, headers={"Retry-After": "5"})
+    model_ra_deadline = SequenceModel([deadline_ra_err, AIMessage(content="must not exceed deadline")])
+    now_val = 200.0
+    with pytest.raises(FakeHttpError) as exc_dl:
+        await invoke_model_with_retry(
+            model_ra_deadline,
+            [],
+            config={},
+            request_id="req-ra-over-deadline",
+            per_call_timeout_seconds=10.0,
+            max_retries=2,
+            base_delay_seconds=1.0,
+            max_delay_seconds=8.0,
+            workflow_deadline=now_val + 2.0,
+            monotonic_fn=lambda: now_val,
+            sleep_fn=fake_sleep,
+        )
+    assert exc_dl.value is deadline_ra_err
+    assert model_ra_deadline.attempts == 1
+    assert sleeps == []
+
+    # Malformed/non-finite Retry-After falls back safely to bounded exponential/equal-jitter backoff.
+    for bad_header in ("nan", "inf", "-inf", "-3", "", "garbage"):
+        sleeps.clear()
+        model_fallback = SequenceModel(
+            [
+                FakeHttpError("Too Many Requests", status_code=429, headers={"Retry-After": bad_header}),
+                AIMessage(content="ok"),
+            ]
+        )
+        res, retries = await invoke_model_with_retry(
+            model_fallback,
+            [],
+            config={},
+            request_id="req-ra-fallback",
+            per_call_timeout_seconds=10.0,
+            max_retries=2,
+            base_delay_seconds=1.0,
+            max_delay_seconds=8.0,
+            sleep_fn=fake_sleep,
+            jitter_fn=lambda cap: cap * 0.5,
+        )
+        assert res.content == "ok"
+        assert retries == 1
+        assert len(sleeps) == 1 and 0.5 <= sleeps[0] <= 1.0
+
+    # Nearly exhausted remaining deadline skips sleep and raises TimeoutError without resetting deadline.
+    sleeps.clear()
+    model_near_dl = SequenceModel([FakeHttpError("Service Unavailable", status_code=503)])
+    with pytest.raises(TimeoutError):
+        await invoke_model_with_retry(
+            model_near_dl,
+            [],
+            config={},
+            request_id="req-near-deadline",
+            per_call_timeout_seconds=10.0,
+            max_retries=2,
+            base_delay_seconds=1.0,
+            max_delay_seconds=8.0,
+            workflow_deadline=now_val + 0.05,
+            monotonic_fn=lambda: now_val,
+            sleep_fn=fake_sleep,
+            jitter_fn=lambda _: 0.0,
+        )
+    assert model_near_dl.attempts == 1
+    assert sleeps == []
+
+    # Already-exhausted deadline before retry check raises TimeoutError even with Retry-After.
+    sleeps.clear()
+    clock_ticks = iter([100.0, 105.0])
+    model_expired = SequenceModel(
+        [FakeHttpError("Service Unavailable", status_code=503, headers={"Retry-After": "1"})]
+    )
+    with pytest.raises(TimeoutError):
+        await invoke_model_with_retry(
+            model_expired,
+            [],
+            config={},
+            request_id="req-expired-deadline",
+            per_call_timeout_seconds=10.0,
+            max_retries=2,
+            max_delay_seconds=8.0,
+            workflow_deadline=102.0,
+            monotonic_fn=lambda: next(clock_ticks),
+            sleep_fn=fake_sleep,
+        )
+    assert model_expired.attempts == 1
+    assert sleeps == []
+
+
+def test_is_retryable_and_classify_gemini_error_hardening() -> None:
+    from app.agents.orchestrator import is_retryable_gemini_error
+
+    class StatusErr(Exception):
+        def __init__(
+            self,
+            message: str,
+            *,
+            status_code: int | None = None,
+            status: str | None = None,
+        ) -> None:
+            super().__init__(message)
+            self.status_code = status_code
+            self.status = status
+
+    # Structured 503/529 metadata is retryable and classified as MODEL_UNAVAILABLE (503).
+    err_503 = StatusErr("upstream error", status_code=503)
+    assert is_retryable_gemini_error(err_503) is True
+    assert classify_gemini_error(err_503).code == "MODEL_UNAVAILABLE"
+
+    err_529 = StatusErr("overloaded", status_code=529)
+    assert is_retryable_gemini_error(err_529) is True
+    assert classify_gemini_error(err_529).code == "MODEL_UNAVAILABLE"
+
+    # Structured 503 with unrelated request ID containing "404" must stay retryable 503.
+    err_503_req_id = StatusErr("Service unavailable (request_id=req-404, trace=404123)", status_code=503)
+    assert is_retryable_gemini_error(err_503_req_id) is True
+    assert classify_gemini_error(err_503_req_id).code == "MODEL_UNAVAILABLE"
+
+    # Structured 400/401/403/404/422 are never retried even if message contains "unavailable".
+    for code in (400, 401, 403, 404, 422):
+        err = StatusErr("temporarily unavailable", status_code=code)
+        assert is_retryable_gemini_error(err) is False, f"Status {code} must not be retried"
+        if code in (401, 403):
+            assert classify_gemini_error(err).code == "MODEL_AUTH_FAILED"
+        else:
+            assert classify_gemini_error(err).code == "MODEL_EXECUTION_FAILED"
+
+    # Generic phrase "feature unavailable in current mode" must NOT be treated as HTTP 503.
+    generic_err = ValueError("feature unavailable in current mode")
+    assert is_retryable_gemini_error(generic_err) is False
+    assert classify_gemini_error(generic_err).code == "MODEL_EXECUTION_FAILED"
+
+    # Numeric IDs containing 503/429 must NOT trigger token-boundary fallback retry.
+    assert is_retryable_gemini_error(RuntimeError("trace_id=req-503 failed")) is False
+    assert is_retryable_gemini_error(RuntimeError("port 42900 closed")) is False
+
+    # Genuine transient messages and network errors remain retryable.
+    assert is_retryable_gemini_error(RuntimeError("HTTP 503 Service Unavailable")) is True
+    assert is_retryable_gemini_error(RuntimeError("upstream temporarily unavailable")) is True
+    assert is_retryable_gemini_error(RuntimeError("429 Too Many Requests")) is True
+    assert is_retryable_gemini_error(ConnectionError("connection reset")) is True
+    assert is_retryable_gemini_error(StatusErr("server busy", status="UNAVAILABLE")) is True
+
+    # Exhausted quota and billing-related 429 responses must NOT be retried.
+    for msg in (
+        "You exceeded your current quota, please check your plan and billing details.",
+        "Insufficient quota for this project",
+        "Quota exceeded for metric",
+        "Daily limit reached",
+        "Billing account not active",
+    ):
+        err_q = StatusErr(msg, status_code=429)
+        assert is_retryable_gemini_error(err_q) is False, f"Should not retry quota error: {msg}"
+        assert classify_gemini_error(err_q).code == "MODEL_QUOTA_EXCEEDED"
+
+    # Domain errors, timeouts, and cancellation are never retried.
+    assert is_retryable_gemini_error(ImageProcessingError(code="BAD", message="bad", status_code=400)) is False
+    assert is_retryable_gemini_error(TimeoutError("timed out")) is False
+    assert is_retryable_gemini_error(asyncio.CancelledError()) is False
+
+
+@pytest.mark.anyio
+async def test_d09_stale_blocked_messages_cleared_after_tool_succeeds() -> None:
+    """Scenario A: prerequisite-blocked attempts superseded by later success leave no stale messages."""
+    sharp = encode_bgr(make_sharp_textured_image(256, 256), ".png")
+
+    def handler(_m: list[BaseMessage], step: int) -> AIMessage:
+        if step == 0:
+            # First premature attempt (blocked: quality not run yet).
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {"name": "visual_feature_analysis_tool", "args": {}, "id": "f0"},
+                    {"name": "lesion_image_comparison_tool", "args": {}, "id": "c0"},
+                ],
+            )
+        if step == 1:
+            # Second premature attempt (still blocked before quality check).
+            return AIMessage(
+                content="",
+                tool_calls=[{"name": "visual_feature_analysis_tool", "args": {}, "id": "f1"}],
+            )
+        if step == 2:
+            return AIMessage(
+                content="",
+                tool_calls=[{"name": "image_quality_tool", "args": {}, "id": "q2"}],
+            )
+        if step == 3:
+            # Now quality has passed; re-run visual_feature_analysis_tool and lesion_image_comparison_tool.
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {"name": "visual_feature_analysis_tool", "args": {}, "id": "f3"},
+                    {"name": "lesion_image_comparison_tool", "args": {}, "id": "c3"},
+                ],
+            )
+        if step == 4:
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {"name": "safety_validation_tool", "args": {}, "id": "s4"},
+                    {"name": "report_generation_tool", "args": {}, "id": "r4"},
+                ],
+            )
+        return AIMessage(content="Educational summary completed.")
+
+    graph = build_lesion_analysis_graph(ScriptedFakeChatModel(handler))  # type: ignore[arg-type]
+    executor = BoundedImageExecutor(max_workers=2, max_queue=2)
+    try:
+        ctx = _make_ctx(sharp, user_id="user_d09_test", executor=executor)
+        ctx.lesion_id = "les_d09_test"
+        ctx.previous_record_id = "rec_prev"
+        ctx.current_record_id = "rec_curr"
+        ctx.previous_lesion_id = "les_d09_test"
+        ctx.current_lesion_id = "les_d09_test"
+        ctx.previous_user_id = ctx.authenticated_user_id
+        ctx.current_user_id = ctx.authenticated_user_id
+        ctx.user_confirmed_same_lesion = True
+        ctx.previous_image_bytes = sharp
+        result = await run_lesion_analysis_workflow(graph=graph, ctx=ctx)
+    finally:
+        executor.shutdown()
+
+    assert result.visual_features is not None
+    assert result.lesion_comparison is not None
+    assert result.lesion_comparison.status == "available"
+    assert result.final_report is not None
+    assert result.safety_validation is not None
+    assert result.safety_validation.passed is True
+
+    # Historical audit trail preserves the blocked attempts AND the subsequent successes.
+    feature_history = [
+        e.status for e in result.tool_execution_history if e.tool_name == "visual_feature_analysis_tool"
+    ]
+    assert feature_history == ["blocked", "blocked", "succeeded"]
+    cmp_history = [
+        e.status for e in result.tool_execution_history if e.tool_name == "lesion_image_comparison_tool"
+    ]
+    assert cmp_history == ["blocked", "succeeded"]
+
+    # Latest tool status reflects final successful execution.
+    assert ctx.latest_tool_status["visual_feature_analysis_tool"]["status"] == "succeeded"
+    assert ctx.latest_tool_status["lesion_image_comparison_tool"]["status"] == "succeeded"
+
+    # No stale "not been executed yet" block messages remain anywhere in final output.
+    joined_missing = " | ".join(result.missing_information)
+    joined_safety_missing = " | ".join(result.safety_validation.missing_information)
+    joined_unavail = " | ".join(result.final_report.unavailable_or_failed_items)
+    for text in (joined_missing, joined_safety_missing, joined_unavail):
+        assert "has not been executed yet" not in text
+        assert "blocked" not in text.lower()
+
+
+@pytest.mark.anyio
+async def test_d09_blocked_tool_remains_visible_when_prerequisite_never_satisfied() -> None:
+    """Scenario B: tool that stays blocked keeps its prerequisite message."""
+    sharp = encode_bgr(make_sharp_textured_image(128, 128), ".png")
+
+    def handler(_m: list[BaseMessage], step: int) -> AIMessage:
+        if step == 0:
+            return AIMessage(
+                content="",
+                tool_calls=[{"name": "visual_feature_analysis_tool", "args": {}, "id": "f0"}],
+            )
+        return AIMessage(content="Finished without quality check.")
+
+    graph = build_lesion_analysis_graph(ScriptedFakeChatModel(handler))  # type: ignore[arg-type]
+    executor = BoundedImageExecutor(max_workers=2, max_queue=2)
+    try:
+        ctx = _make_ctx(sharp, executor=executor)
+        result = await run_lesion_analysis_workflow(graph=graph, ctx=ctx)
+    finally:
+        executor.shutdown()
+
+    assert result.visual_features is None
+    assert ctx.latest_tool_status["visual_feature_analysis_tool"]["status"] == "blocked"
+    assert any(
+        "image_quality_tool has not been executed yet" in item
+        for item in result.missing_information
+    )
+    assert result.safety_validation is not None
+    assert result.safety_validation.passed is False
+
+
+def test_d09_genuine_tool_failure_preserved_and_success_then_failure_tracked() -> None:
+    """Scenario C: genuine errors remain visible, and success followed by failure records the failure."""
+    raw = encode_bgr(make_sharp_textured_image(64, 64), ".png")
+    ctx = _make_ctx(raw)
+
+    # First execution succeeds cleanly.
+    ctx.record_tool_execution(
+        tool_name="lesion_image_comparison_tool",
+        status="succeeded",
+        duration_ms=10.0,
+    )
+    assert ctx.tool_errors == []
+
+    # Subsequent independent invocation genuinely fails.
+    ctx.add_missing_information(
+        "Comparison failed due to alignment error.",
+        tool_name="lesion_image_comparison_tool",
+    )
+    ctx.record_tool_execution(
+        tool_name="lesion_image_comparison_tool",
+        status="failed",
+        duration_ms=5.0,
+        error_code="COMPARISON_ERROR",
+        message="Comparison failed due to alignment error.",
+    )
+    assert ctx.latest_tool_status["lesion_image_comparison_tool"]["status"] == "failed"
+    assert len(ctx.tool_errors) == 1
+    assert ctx.tool_errors[0]["error_code"] == "COMPARISON_ERROR"
+    assert "Comparison failed due to alignment error." in ctx.missing_information
+    assert [e["status"] for e in ctx.tool_execution_history] == ["succeeded", "failed"]
+
+
+def test_d09_mixed_tool_statuses_and_safety_warnings_preserved() -> None:
+    """Mixed final statuses, general warnings, and safety warnings stay intact after one tool recovers."""
+    raw = encode_bgr(make_sharp_textured_image(64, 64), ".png")
+    ctx = _make_ctx(raw)
+    ctx.image_quality = {"overall_status": "fair", "warnings": ["Uneven illumination"]}
+    ctx.image_quality_status = "fair"
+    ctx.visual_features = {"overall_reliability": "experimental_computed"}
+    ctx.add_warning("Potentially uneven illumination detected.")
+    ctx.add_missing_information("General workflow note.")
+
+    # visual_feature_analysis_tool recovers from a blocked attempt.
+    ctx.add_missing_information(
+        "Visual feature analysis was blocked because image_quality_tool has not been executed yet.",
+        tool_name="visual_feature_analysis_tool",
+    )
+    ctx.record_tool_execution(
+        tool_name="visual_feature_analysis_tool",
+        status="blocked",
+        duration_ms=1.0,
+        message="blocked",
+    )
+    # historical_record_retrieval_tool genuinely fails and does NOT recover.
+    ctx.add_missing_information(
+        "Historical record retrieval encountered an unexpected error.",
+        tool_name="historical_record_retrieval_tool",
+    )
+    ctx.record_tool_execution(
+        tool_name="historical_record_retrieval_tool",
+        status="failed",
+        duration_ms=2.0,
+        error_code="HISTORY_RETRIEVAL_ERROR",
+        message="Historical record retrieval encountered an unexpected error.",
+    )
+    # Now visual_feature_analysis_tool succeeds.
+    ctx.record_tool_execution(
+        tool_name="visual_feature_analysis_tool",
+        status="succeeded",
+        duration_ms=12.0,
+    )
+
+    assert "General workflow note." in ctx.missing_information
+    assert "Historical record retrieval encountered an unexpected error." in ctx.missing_information
+    assert not any("has not been executed yet" in item for item in ctx.missing_information)
+    assert "Potentially uneven illumination detected." in ctx.warnings
+    assert len(ctx.tool_errors) == 1
+    assert ctx.tool_errors[0]["tool_name"] == "historical_record_retrieval_tool"
+
+    report = build_deterministic_report(ctx)
+    assert "historical_record_retrieval_tool: failed (HISTORY_RETRIEVAL_ERROR)" in report.unavailable_or_failed_items
+    assert not any(
+        "visual_feature_analysis_tool" in item for item in report.unavailable_or_failed_items
+    )
+    safety = run_deterministic_safety_validation(
+        ctx,
+        candidate_summary="This lesion looks melanoma.",
+    )
+    assert safety.passed is False
+    assert safety.rejected_claims
+

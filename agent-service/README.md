@@ -15,7 +15,7 @@ agent-service/app/
 │   ├── exceptions.py               # Centralized non-leaking JSON error handlers (incl. ImageProcessingError)
 │   ├── middleware.py               # Request IDs, streamed body-size caps, asyncio timeout, rate limits, headers
 │   └── routes/
-│       ├── health.py               # GET /health
+│       ├── health.py               # GET /health (canonical service health endpoint)
 │       └── images.py               # POST /api/v1/images/{quality,preprocess,features}
 ├── config/
 │   ├── logging.py                  # Structured redacting JSON logging
@@ -252,8 +252,10 @@ Phase 4 adds a single central Gemini orchestrator powered by **LangGraph** (`Sta
 - `INTERNAL_SERVICE_TOKEN` — required shared secret sent via `X-Internal-Service-Token` (`POST /agent/analyze` fails closed with `503 SERVICE_AUTH_NOT_CONFIGURED` when unset).
 - `AGENT_MAX_TOOL_ITERATIONS` (default `8`, bounds `1..20`).
 - `AGENT_RECURSION_LIMIT` (default `24`, bounds `4..60`).
-- `GEMINI_TIMEOUT_SECONDS` (default `25.0`, bounds `1.0..120.0`).
-- `GEMINI_MAX_RETRIES` (default `1`, bounds `0..3`).
+- `GEMINI_TIMEOUT_SECONDS` (default `35.0`, bounds `1.0..120.0`).
+- `GEMINI_MAX_RETRIES` (default `2`, bounds `0..3`).
+- `GEMINI_RETRY_BASE_DELAY_SECONDS` (default `1.0`, bounds `0.0..15.0`).
+- `GEMINI_RETRY_MAX_DELAY_SECONDS` (default `8.0`, bounds `0.0..30.0`).
 
 ### Endpoint: `POST /agent/analyze`
 Accepts `multipart/form-data`:

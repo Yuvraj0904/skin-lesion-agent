@@ -66,7 +66,10 @@ class Settings(BaseModel):
 
     max_upload_size_mb: int = Field(default=10, ge=1, le=50)
     max_multipart_overhead_bytes: int = Field(default=65536, ge=0, le=1048576)
+    # Ordinary and image-processing / direct-comparison endpoint timeout (30s)
     request_timeout_seconds: int = Field(default=30, ge=1, le=300)
+    # Dedicated total workflow timeout for multi-step LangGraph /agent/analyze calls
+    agent_request_timeout_seconds: int = Field(default=90, ge=1, le=300)
     rate_limit_requests_per_minute: int = Field(default=60, ge=1, le=10000)
     rate_limit_max_clients: int = Field(default=10000, ge=10, le=100000)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
@@ -83,8 +86,13 @@ class Settings(BaseModel):
     internal_service_token: SecretStr | None = None
     agent_max_tool_iterations: int = Field(default=8, ge=1, le=20)
     agent_recursion_limit: int = Field(default=24, ge=4, le=60)
-    gemini_timeout_seconds: float = Field(default=25.0, ge=1.0, le=120.0)
-    gemini_max_retries: int = Field(default=1, ge=0, le=3)
+    # Per-invocation Gemini timeout (clamped against remaining agent_request_timeout_seconds)
+    gemini_timeout_seconds: float = Field(default=35.0, ge=1.0, le=120.0)
+    # Number of bounded retries AFTER the initial attempt for transient 503/429/network errors
+    # (SDK internal retries are explicitly disabled via max_retries=1 to prevent stacking).
+    gemini_max_retries: int = Field(default=2, ge=0, le=3)
+    gemini_retry_base_delay_seconds: float = Field(default=1.0, ge=0.0, le=15.0)
+    gemini_retry_max_delay_seconds: float = Field(default=8.0, ge=0.0, le=30.0)
 
     # Configurable computational quality heuristics (not clinically validated thresholds)
     image_blur_threshold: float = Field(default=100.0, gt=0)

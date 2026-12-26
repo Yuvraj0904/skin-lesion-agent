@@ -70,10 +70,16 @@ class RequestGuardMiddleware:
         *,
         max_request_bytes: int,
         request_timeout_seconds: int,
+        agent_request_timeout_seconds: int | None = None,
     ) -> None:
         self.app = app
         self.max_request_bytes = max_request_bytes
         self.request_timeout_seconds = request_timeout_seconds
+        self.agent_request_timeout_seconds = (
+            agent_request_timeout_seconds
+            if agent_request_timeout_seconds is not None
+            else request_timeout_seconds
+        )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -90,6 +96,11 @@ class RequestGuardMiddleware:
             self.max_request_bytes * 2
             if raw_path in ("/api/v1/comparisons/compare", "/agent/analyze")
             else self.max_request_bytes
+        )
+        effective_timeout_seconds = (
+            self.agent_request_timeout_seconds
+            if raw_path == "/agent/analyze"
+            else self.request_timeout_seconds
         )
 
         content_length = headers.get("content-length")
@@ -156,7 +167,7 @@ class RequestGuardMiddleware:
         try:
             await asyncio.wait_for(
                 self.app(scope, bounded_receive, send_with_security_headers),
-                timeout=self.request_timeout_seconds,
+                timeout=effective_timeout_seconds,
             )
         except _BodyTooLargeError:
             logger.warning(

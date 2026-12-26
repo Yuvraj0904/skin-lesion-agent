@@ -104,7 +104,9 @@ export async function startServer({
     app = createApplication({ env, logger });
     server = createHttpServer(app);
 
-    // Guard against slowloris / stalled connections
+    // Guard against slowloris / stalled incoming request bodies.
+    // Note: server.requestTimeout bounds receiving the request payload, NOT Express handler
+    // duration (upstream AI analysis deadlines are enforced by agentClient AbortController timers).
     server.requestTimeout = 30000;
     server.headersTimeout = 15000;
     server.keepAliveTimeout = 5000;

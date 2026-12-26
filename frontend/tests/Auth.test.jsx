@@ -96,6 +96,81 @@ describe('Frontend Authentication Integration (Phase 2.7)', () => {
     });
     expect(serverErr.isServerError).toBe(true);
     expect(serverErr.statusCode).toBe(503);
+    expect(serverErr.message).toBe('An unexpected server error occurred. Please try again later.');
+
+    const allowlisted = [
+      ['AGENT_SERVICE_TIMEOUT', /timed out before finishing/i],
+      ['AGENT_SERVICE_UNAVAILABLE', /currently unavailable/i],
+      ['AGENT_SERVICE_AUTH_FAILED', /service configuration issue/i],
+      ['INVALID_AGENT_RESPONSE', /invalid response/i],
+      ['AGENT_SERVICE_ERROR', /could not complete/i],
+    ];
+    for (const [code, pattern] of allowlisted) {
+      const normalized = normalizeApiError({
+        response: {
+          status: 503,
+          data: {
+            error: {
+              code,
+              message: 'SECRET_INTERNAL_STACK_TRACE /etc/passwd AIzaFake',
+            },
+          },
+        },
+      });
+      expect(normalized.code).toBe(code);
+      expect(normalized.message).toMatch(pattern);
+      expect(normalized.message).not.toContain('SECRET_INTERNAL_STACK_TRACE');
+      expect(normalized.message).not.toContain('/etc/passwd');
+      expect(normalized.message).not.toContain('AIzaFake');
+    }
+
+    const unknown500 = normalizeApiError({
+      response: {
+        status: 500,
+        data: { error: { code: 'SOME_INTERNAL_CRASH', message: 'MongoError password=abc' } },
+      },
+    });
+    expect(unknown500.message).toBe('An unexpected server error occurred. Please try again later.');
+    expect(unknown500.message).not.toContain('MongoError');
+  });
+
+  it('guards server error allowlist against prototype keys and malformed error codes', () => {
+    const genericSafeMessage = 'An unexpected server error occurred. Please try again later.';
+    const dangerousOrMalformedCodes = [
+      'constructor',
+      'toString',
+      '__proto__',
+      'valueOf',
+      'hasOwnProperty',
+      'UNKNOWN_SERVER_CODE',
+      '',
+      '   ',
+      null,
+      undefined,
+      503,
+      { nested: true },
+      ['AGENT_SERVICE_TIMEOUT'],
+    ];
+
+    for (const badCode of dangerousOrMalformedCodes) {
+      const normalized = normalizeApiError({
+        response: {
+          status: 502,
+          data: {
+            error: {
+              code: badCode,
+              message: 'SECRET_UPSTREAM_FAILURE details',
+            },
+          },
+        },
+      });
+      expect(normalized.isServerError).toBe(true);
+      expect(normalized.message).toBe(genericSafeMessage);
+      expect(typeof normalized.message).toBe('string');
+      expect(normalized.message).not.toContain('SECRET_UPSTREAM_FAILURE');
+      expect(normalized.message).not.toContain('function Object');
+      expect(normalized.message).not.toContain('[object Object]');
+    }
   });
 
   it('extractSafeUser strips sensitive/internal fields and rejects invalid user payloads', () => {

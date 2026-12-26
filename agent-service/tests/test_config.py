@@ -121,3 +121,34 @@ def test_sanitize_request_path_and_json_formatter() -> None:
     assert "secretToken123" not in formatted
     assert "secretCookie" not in formatted
     assert parsed["context"]["cookie"] == REDACTED_VALUE
+
+
+def test_timeout_and_retry_settings_defaults_and_bounds() -> None:
+    defaults = load_settings(VALID_ENV)
+    assert defaults.request_timeout_seconds == 30
+    assert defaults.agent_request_timeout_seconds == 90
+    assert defaults.gemini_timeout_seconds == 35.0
+    assert defaults.gemini_max_retries == 2
+    assert defaults.gemini_retry_base_delay_seconds == 1.0
+    assert defaults.gemini_retry_max_delay_seconds == 8.0
+
+    custom = load_settings(
+        dict(
+            VALID_ENV,
+            REQUEST_TIMEOUT_SECONDS="25",
+            AGENT_REQUEST_TIMEOUT_SECONDS="120",
+            GEMINI_TIMEOUT_SECONDS="40",
+            GEMINI_MAX_RETRIES="3",
+            GEMINI_RETRY_BASE_DELAY_SECONDS="0.5",
+            GEMINI_RETRY_MAX_DELAY_SECONDS="6.0",
+        )
+    )
+    assert custom.request_timeout_seconds == 25
+    assert custom.agent_request_timeout_seconds == 120
+    assert custom.gemini_timeout_seconds == 40.0
+    assert custom.gemini_max_retries == 3
+    assert custom.gemini_retry_base_delay_seconds == 0.5
+    assert custom.gemini_retry_max_delay_seconds == 6.0
+
+    with pytest.raises(Exception):
+        load_settings(dict(VALID_ENV, AGENT_REQUEST_TIMEOUT_SECONDS="999"))

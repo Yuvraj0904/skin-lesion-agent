@@ -112,6 +112,7 @@ export function createAgentClient({
   baseUrl,
   internalServiceToken = '',
   timeoutMs = 30000,
+  analysisTimeoutMs = timeoutMs,
   maxUploadBytes = 10 * 1024 * 1024,
   fetchImpl = globalThis.fetch,
   logger,
@@ -129,9 +130,13 @@ export function createAgentClient({
     return headers;
   }
 
-  async function postMultipart(endpoint, formData, { userId } = {}) {
+  async function postMultipart(endpoint, formData, { userId, timeoutOverrideMs } = {}) {
+    const effectiveTimeoutMs =
+      typeof timeoutOverrideMs === 'number' && Number.isFinite(timeoutOverrideMs) && timeoutOverrideMs > 0
+        ? timeoutOverrideMs
+        : timeoutMs;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), effectiveTimeoutMs);
     timer.unref?.();
 
     let response;
@@ -549,7 +554,10 @@ export function createAgentClient({
         formData.append('history_records', serializedHistory);
       }
 
-      return postMultipart('/agent/analyze', formData, { userId });
+      return postMultipart('/agent/analyze', formData, {
+        userId,
+        timeoutOverrideMs: analysisTimeoutMs,
+      });
     },
   };
 }

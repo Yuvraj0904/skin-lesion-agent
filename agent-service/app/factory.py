@@ -68,6 +68,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         RequestGuardMiddleware,
         max_request_bytes=resolved_settings.max_request_bytes,
         request_timeout_seconds=resolved_settings.request_timeout_seconds,
+        agent_request_timeout_seconds=resolved_settings.agent_request_timeout_seconds,
     )
     app.add_middleware(
         CORSMiddleware,

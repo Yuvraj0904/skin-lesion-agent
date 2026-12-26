@@ -75,8 +75,23 @@ class AgentRuntimeContext:
     tool_execution_history: list[dict[str, Any]] = field(default_factory=list)
     tool_results: dict[str, Any] = field(default_factory=dict)
     tool_errors: list[dict[str, str]] = field(default_factory=list)
+    latest_tool_status: dict[str, dict[str, Any]] = field(default_factory=dict)
     missing_information: list[str] = field(default_factory=list)
+    _general_missing_information: list[str] = field(default_factory=list, repr=False)
+    _tool_missing_information: dict[str, list[str]] = field(default_factory=dict, repr=False)
     warnings: list[str] = field(default_factory=list)
+
+    def _rebuild_missing_information_locked(self) -> None:
+        """Rebuild deduplicated missing_information from general + active per-tool entries."""
+        combined: list[str] = []
+        for item in self._general_missing_information:
+            if item and item not in combined:
+                combined.append(item)
+        for items in self._tool_missing_information.values():
+            for item in items:
+                if item and item not in combined:
+                    combined.append(item)
+        self.missing_information = combined
 
     def record_selected_tools(self, tool_names: list[str]) -> None:
         with self._lock:
@@ -104,9 +119,23 @@ class AgentRuntimeContext:
                     "message": message,
                 }
             )
+            self.latest_tool_status[tool_name] = {
+                "status": status,
+                "error_code": error_code,
+                "message": message,
+            }
             if result is not None:
                 self.tool_results[tool_name] = result
-            if error_code is not None:
+            if status == "succeeded":
+                self.tool_errors = [
+                    err for err in self.tool_errors if err.get("tool_name") != tool_name
+                ]
+                if self._tool_missing_information.pop(tool_name, None) is not None:
+                    self._rebuild_missing_information_locked()
+            elif error_code is not None:
+                self.tool_errors = [
+                    err for err in self.tool_errors if err.get("tool_name") != tool_name
+                ]
                 self.tool_errors.append(
                     {
                         "tool_name": tool_name,
@@ -114,11 +143,29 @@ class AgentRuntimeContext:
                         "message": message or "Tool execution failed.",
                     }
                 )
+            elif status in ("blocked", "unavailable", "failed"):
+                # Replace any superseded prior error_code entry when a later attempt has none.
+                self.tool_errors = [
+                    err for err in self.tool_errors if err.get("tool_name") != tool_name
+                ]
 
-    def add_missing_information(self, item: str) -> None:
+    def add_missing_information(self, item: str, *, tool_name: str | None = None) -> None:
         with self._lock:
-            if item and item not in self.missing_information:
-                self.missing_information.append(item)
+            if not item:
+                return
+            if tool_name is None:
+                if item not in self._general_missing_information:
+                    self._general_missing_information.append(item)
+            else:
+                bucket = self._tool_missing_information.setdefault(tool_name, [])
+                if item not in bucket:
+                    bucket.append(item)
+            self._rebuild_missing_information_locked()
+
+    def clear_tool_missing_information(self, tool_name: str) -> None:
+        with self._lock:
+            if self._tool_missing_information.pop(tool_name, None) is not None:
+                self._rebuild_missing_information_locked()
 
     def add_warning(self, warning: str) -> None:
         with self._lock:

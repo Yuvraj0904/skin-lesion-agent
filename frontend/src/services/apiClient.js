@@ -16,6 +16,24 @@ function sanitizeErrorDetails(rawDetails) {
     }));
 }
 
+// Explicit allowlist of safe, non-leaking 5xx error codes mapped to static user-facing messages.
+// Unknown 5xx errors and arbitrary upstream strings always fall back to the generic message.
+const SAFE_SERVER_ERROR_MESSAGES = Object.freeze({
+  AGENT_SERVICE_TIMEOUT:
+    'The guided analysis service timed out before finishing. Please try again in a moment.',
+  AGENT_SERVICE_UNAVAILABLE:
+    'The image analysis service is currently unavailable. Please try again later.',
+  AGENT_SERVICE_AUTH_FAILED:
+    'The image analysis service is temporarily unavailable due to a service configuration issue.',
+  INVALID_AGENT_RESPONSE:
+    'The image analysis service returned an invalid response. Please try again later.',
+  AGENT_SERVICE_ERROR:
+    'The image analysis service could not complete this request. Please try again later.',
+});
+
+const SAFE_GENERIC_SERVER_MESSAGE =
+  'An unexpected server error occurred. Please try again later.';
+
 export function normalizeApiError(error) {
   if (error instanceof Error && Object.hasOwn(error, 'statusCode') && Object.hasOwn(error, 'isNetworkError')) {
     return error;
@@ -39,11 +57,17 @@ export function normalizeApiError(error) {
 
   const statusCode = typeof response.status === 'number' ? response.status : null;
   const apiError = response.data?.error;
+  const errorCode =
+    typeof apiError?.code === 'string' && apiError.code.trim().length > 0
+      ? apiError.code.trim()
+      : 'REQUEST_FAILED';
   const isServerError = statusCode !== null && statusCode >= 500;
 
   let message;
   if (isServerError) {
-    message = 'An unexpected server error occurred. Please try again later.';
+    message = Object.hasOwn(SAFE_SERVER_ERROR_MESSAGES, errorCode)
+      ? SAFE_SERVER_ERROR_MESSAGES[errorCode]
+      : SAFE_GENERIC_SERVER_MESSAGE;
   } else {
     message =
       typeof apiError?.message === 'string' && apiError.message.trim().length > 0
@@ -52,10 +76,7 @@ export function normalizeApiError(error) {
   }
 
   const normalizedError = new Error(message);
-  normalizedError.code =
-    typeof apiError?.code === 'string' && apiError.code.trim().length > 0
-      ? apiError.code
-      : 'REQUEST_FAILED';
+  normalizedError.code = errorCode;
   normalizedError.statusCode = statusCode;
   normalizedError.isNetworkError = false;
   normalizedError.isServerError = isServerError;

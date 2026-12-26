@@ -127,7 +127,8 @@ function createInMemoryStores() {
         }
       }
       doc.updatedAt = new Date();
-      return options.new ? doc : before;
+      const returnAfter = options.returnDocument ? options.returnDocument === 'after' : Boolean(options.new);
+      return returnAfter ? doc : before;
     },
     async deleteOne(query) {
       const idx = col.findIndex((d) => matchesQuery(d, query));
@@ -1662,5 +1663,55 @@ describe('POST /api/lesions/:lesionId/records/:currentRecordId/analyze', () => {
       .send({ previousRecordId: rec1Id, confirmSameLesion: true });
     assert.equal(infRes.status, 503);
     assert.equal(infRes.body.error.code, 'INVALID_AGENT_RESPONSE');
+  });
+
+  it('uses analysisTimeoutMs strictly for /agent/analyze while keeping timeoutMs for other endpoints', async () => {
+    const client = createAgentClient({
+      baseUrl: 'http://fake-agent',
+      internalServiceToken: 'tok-test',
+      timeoutMs: 40,
+      analysisTimeoutMs: 250,
+      fetchImpl: async (url, init) => {
+        const delayMs = url.endsWith('/agent/analyze') ? 100 : 100;
+        await new Promise((resolve, reject) => {
+          const t = setTimeout(resolve, delayMs);
+          init.signal.addEventListener('abort', () => {
+            clearTimeout(t);
+            const err = new Error('aborted');
+            err.name = 'AbortError';
+            reject(err);
+          });
+        });
+        if (url.endsWith('/agent/analyze')) {
+          return new Response(JSON.stringify({ success: true, data: { request_id: 'r1' } }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ success: true, data: {} }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      },
+    });
+
+    // Ordinary image quality endpoint aborts at timeoutMs (40ms < 100ms) and degrades cleanly
+    const qualityRes = await client.assessUploadedImage({
+      buffer: TINY_PNG,
+      filename: 'a.png',
+      mimeType: 'image/png',
+    });
+    assert.equal(qualityRes.imageValidationStatus, 'unvalidated_service_unavailable');
+    assert.ok(qualityRes.warnings.some((w) => w.includes('AGENT_SERVICE_TIMEOUT')));
+
+    // /agent/analyze succeeds within analysisTimeoutMs (250ms > 100ms)
+    const analyzeRes = await client.analyzeWithAgent({
+      userId: USER_A_ID,
+      fileBuffer: TINY_PNG,
+      filename: 'curr.png',
+      mimeType: 'image/png',
+      analysisRequest: 'Check image.',
+    });
+    assert.equal(analyzeRes.request_id, 'r1');
   });
 });

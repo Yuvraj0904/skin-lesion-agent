@@ -392,12 +392,18 @@ export function loadEnv(rawEnv = process.env, { loadDotenv = false } = {}) {
   }
 
   let agentServiceTimeoutMs;
+  let agentAnalysisTimeoutMs;
   let maxUploadSizeMb;
   try {
     agentServiceTimeoutMs = parseInteger(
       rawEnv.AGENT_SERVICE_TIMEOUT_MS || '30000',
       'AGENT_SERVICE_TIMEOUT_MS',
       { min: 1000, max: 120000 },
+    );
+    agentAnalysisTimeoutMs = parseInteger(
+      rawEnv.AGENT_ANALYSIS_TIMEOUT_MS || '105000',
+      'AGENT_ANALYSIS_TIMEOUT_MS',
+      { min: 5000, max: 180000 },
     );
     maxUploadSizeMb = parseInteger(rawEnv.MAX_UPLOAD_SIZE_MB || '10', 'MAX_UPLOAD_SIZE_MB', {
       min: 1,
@@ -427,6 +433,7 @@ export function loadEnv(rawEnv = process.env, { loadDotenv = false } = {}) {
     corsAllowedOrigins: Object.freeze(corsAllowedOrigins),
     agentServiceUrl,
     agentServiceTimeoutMs,
+    agentAnalysisTimeoutMs,
     internalServiceToken,
     storageLocalDir,
     maxUploadSizeMb,

@@ -13,7 +13,11 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
-from app.agents.orchestrator import bind_orchestrator_tools, classify_gemini_error
+from app.agents.orchestrator import (
+    bind_orchestrator_tools,
+    classify_gemini_error,
+    invoke_model_with_retry,
+)
 from app.agents.prompts import ORCHESTRATOR_SYSTEM_PROMPT, SYSTEM_PROMPT_VERSION
 from app.agents.runtime_context import AGENT_EDUCATIONAL_DISCLAIMER, AgentRuntimeContext
 from app.schemas.agent import (
@@ -106,8 +110,20 @@ def build_lesion_analysis_graph(model: BaseChatModel) -> Any:
             messages = [SystemMessage(content=ORCHESTRATOR_SYSTEM_PROMPT), *messages]
 
         start = time.perf_counter()
+        workflow_deadline = config.get("configurable", {}).get("workflow_deadline")
+        retry_count = 0
         try:
-            response = await bound_model.ainvoke(messages, config=config)
+            response, retry_count = await invoke_model_with_retry(
+                bound_model,
+                messages,
+                config=config,
+                request_id=ctx.request_id,
+                per_call_timeout_seconds=ctx.settings.gemini_timeout_seconds,
+                max_retries=ctx.settings.gemini_max_retries,
+                base_delay_seconds=ctx.settings.gemini_retry_base_delay_seconds,
+                max_delay_seconds=ctx.settings.gemini_retry_max_delay_seconds,
+                workflow_deadline=workflow_deadline,
+            )
         except Exception as exc:
             mapped = classify_gemini_error(exc)
             duration_ms = round((time.perf_counter() - start) * 1000.0, 2)
@@ -128,6 +144,18 @@ def build_lesion_analysis_graph(model: BaseChatModel) -> Any:
                 "gemini_total_duration_ms": round(total_gemini_ms + duration_ms, 2),
                 "iteration_count": iteration + 1,
             }
+
+        if retry_count > 0:
+            logger.info(
+                "Gemini invocation recovered after transient retry",
+                extra={
+                    "context": {
+                        "request_id": ctx.request_id,
+                        "iteration": iteration + 1,
+                        "retry_count": retry_count,
+                    }
+                },
+            )
 
         duration_ms = round((time.perf_counter() - start) * 1000.0, 2)
         if not isinstance(response, AIMessage):
@@ -347,9 +375,15 @@ async def run_lesion_analysis_workflow(
         "final_response": None,
         "completion_status": "in_progress",
     }
+    budget_seconds = float(ctx.settings.agent_request_timeout_seconds)
+    safety_margin = 0.5 if budget_seconds >= 5.0 else 0.0
+    workflow_deadline = time.monotonic() + max(0.1, budget_seconds - safety_margin)
     run_config: RunnableConfig = {
         "recursion_limit": ctx.settings.agent_recursion_limit,
-        "configurable": {"runtime_context": ctx},
+        "configurable": {
+            "runtime_context": ctx,
+            "workflow_deadline": workflow_deadline,
+        },
     }
 
     try:

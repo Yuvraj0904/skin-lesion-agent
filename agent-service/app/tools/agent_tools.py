@@ -562,7 +562,8 @@ def build_agent_tools() -> list[BaseTool]:
                 "overall_reliability": "unavailable",
                 "message": msg,
             }
-            ctx.add_missing_information(msg)
+            ctx.clear_tool_missing_information("visual_feature_analysis_tool")
+            ctx.add_missing_information(msg, tool_name="visual_feature_analysis_tool")
             ctx.record_tool_execution(
                 tool_name="visual_feature_analysis_tool",
                 status="blocked",
@@ -679,7 +680,8 @@ def build_agent_tools() -> list[BaseTool]:
             ctx.final_report = None
             ctx.safety_validation = None
             if schema.status in ("unavailable", "unauthenticated", "error"):
-                ctx.add_missing_information(schema.message)
+                ctx.clear_tool_missing_information("historical_record_retrieval_tool")
+                ctx.add_missing_information(schema.message, tool_name="historical_record_retrieval_tool")
                 exec_status = "unavailable" if schema.status != "error" else "failed"
             else:
                 exec_status = "succeeded"
@@ -703,7 +705,8 @@ def build_agent_tools() -> list[BaseTool]:
             ctx.historical_records = payload
             ctx.final_report = None
             ctx.safety_validation = None
-            ctx.add_missing_information(msg)
+            ctx.clear_tool_missing_information("historical_record_retrieval_tool")
+            ctx.add_missing_information(msg, tool_name="historical_record_retrieval_tool")
             ctx.record_tool_execution(
                 tool_name="historical_record_retrieval_tool",
                 status="failed",
@@ -759,7 +762,8 @@ def build_agent_tools() -> list[BaseTool]:
                 current_record_id=ctx.current_record_id if is_longitudinal_request else None,
             ).model_dump()
             ctx.lesion_comparison = payload
-            ctx.add_missing_information(msg)
+            ctx.clear_tool_missing_information("lesion_image_comparison_tool")
+            ctx.add_missing_information(msg, tool_name="lesion_image_comparison_tool")
             ctx.record_tool_execution(
                 tool_name="lesion_image_comparison_tool",
                 status="blocked",
@@ -807,7 +811,8 @@ def build_agent_tools() -> list[BaseTool]:
                     ctx.lesion_comparison = payload
                     ctx.final_report = None
                     ctx.safety_validation = None
-                    ctx.add_missing_information(exc.message)
+                    ctx.clear_tool_missing_information("lesion_image_comparison_tool")
+                    ctx.add_missing_information(exc.message, tool_name="lesion_image_comparison_tool")
                     ctx.record_tool_execution(
                         tool_name="lesion_image_comparison_tool",
                         status="blocked",
@@ -839,7 +844,8 @@ def build_agent_tools() -> list[BaseTool]:
                     ctx.lesion_comparison = payload
                     ctx.final_report = None
                     ctx.safety_validation = None
-                    ctx.add_missing_information(msg)
+                    ctx.clear_tool_missing_information("lesion_image_comparison_tool")
+                    ctx.add_missing_information(msg, tool_name="lesion_image_comparison_tool")
                     ctx.record_tool_execution(
                         tool_name="lesion_image_comparison_tool",
                         status="unavailable",
@@ -907,16 +913,17 @@ def build_agent_tools() -> list[BaseTool]:
                 ctx.safety_validation = None
                 for w in cmp_result.warnings:
                     ctx.add_warning(w)
-                if cmp_result.reliability == "unreliable":
-                    ctx.add_missing_information(
-                        "Longitudinal comparison reliability is 'unreliable'; results are unsuitable for visual trend review."
-                    )
                 ctx.record_tool_execution(
                     tool_name="lesion_image_comparison_tool",
                     status="succeeded",
                     duration_ms=(time.perf_counter() - start) * 1000.0,
                     result=payload,
                 )
+                if cmp_result.reliability == "unreliable":
+                    ctx.add_missing_information(
+                        "Longitudinal comparison reliability is 'unreliable'; results are unsuitable for visual trend review.",
+                        tool_name="lesion_image_comparison_tool",
+                    )
                 return _json_dump(payload)
 
             validated = await ctx.get_or_validate_image()
@@ -945,7 +952,8 @@ def build_agent_tools() -> list[BaseTool]:
             ctx.final_report = None
             ctx.safety_validation = None
             if schema.status != "available":
-                ctx.add_missing_information(schema.message)
+                ctx.clear_tool_missing_information("lesion_image_comparison_tool")
+                ctx.add_missing_information(schema.message, tool_name="lesion_image_comparison_tool")
                 exec_status = "unavailable" if schema.status == "unavailable" else "failed"
             else:
                 exec_status = "succeeded"
@@ -973,7 +981,8 @@ def build_agent_tools() -> list[BaseTool]:
             ctx.lesion_comparison = payload
             ctx.final_report = None
             ctx.safety_validation = None
-            ctx.add_missing_information(exc.message)
+            ctx.clear_tool_missing_information("lesion_image_comparison_tool")
+            ctx.add_missing_information(exc.message, tool_name="lesion_image_comparison_tool")
             ctx.record_tool_execution(
                 tool_name="lesion_image_comparison_tool",
                 status="failed",
@@ -1000,7 +1009,8 @@ def build_agent_tools() -> list[BaseTool]:
             ctx.lesion_comparison = payload
             ctx.final_report = None
             ctx.safety_validation = None
-            ctx.add_missing_information(msg)
+            ctx.clear_tool_missing_information("lesion_image_comparison_tool")
+            ctx.add_missing_information(msg, tool_name="lesion_image_comparison_tool")
             ctx.record_tool_execution(
                 tool_name="lesion_image_comparison_tool",
                 status="failed",

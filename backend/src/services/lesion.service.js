@@ -1734,6 +1734,7 @@ export function createLesionService(env, deps = {}) {
       baseUrl: env.agentServiceUrl,
       internalServiceToken: env.internalServiceToken,
       timeoutMs: env.agentServiceTimeoutMs,
+      analysisTimeoutMs: env.agentAnalysisTimeoutMs,
       maxUploadBytes: env.maxUploadBytes,
       logger,
     });
@@ -2019,7 +2020,7 @@ export function createLesionService(env, deps = {}) {
               uploadTimestamp: now,
             },
           },
-          { new: false },
+          { returnDocument: 'before' },
         );
         claimedOriginal = Boolean(elected);
       } catch (electionError) {
@@ -2063,7 +2064,7 @@ export function createLesionService(env, deps = {}) {
         updatedLesion = await LesionModel.findOneAndUpdate(
           { userId: ownerId, lesionId: existingLesion.lesionId },
           updateDoc,
-          { new: true },
+          { returnDocument: 'after' },
         );
         if (!updatedLesion) {
           throw new ApiError({
@@ -2311,7 +2312,7 @@ export function createLesionService(env, deps = {}) {
               },
             },
           },
-          { new: true },
+          { returnDocument: 'after' },
         );
         if (!updatedLesion) {
           throw new ApiError({

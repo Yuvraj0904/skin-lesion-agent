@@ -884,4 +884,46 @@ describe('Phase 5 — Frontend Lesion History & Comparison', () => {
       expect(screen.queryByText(/STALE ALPHA ANALYSIS TEXT/i)).not.toBeInTheDocument();
     });
   });
+
+  it('uses 120s timeout on requestAgentAnalysis and surfaces safe timeout error while keeping session and confirmation intact', async () => {
+    const { createLesionsApi } = await import('../src/features/lesions/api/lesionsApi.js');
+    const postSpy = vi.fn().mockResolvedValue({ data: { data: { analysis: { completionStatus: 'completed' } } } });
+    const api = createLesionsApi(() => ({ post: postSpy }));
+    await api.requestAgentAnalysis('les_1', 'rec_2', {
+      previousRecordId: 'rec_1',
+      confirmSameLesion: true,
+    });
+    expect(postSpy).toHaveBeenCalledTimes(1);
+    expect(postSpy.mock.calls[0][2]).toEqual({ timeout: 120000 });
+
+    const timeoutErr = new Error('Guided analysis timed out before completing. Please try again shortly.');
+    timeoutErr.statusCode = 503;
+    timeoutErr.code = 'AGENT_SERVICE_TIMEOUT';
+    const lesionsApi = {
+      getLesionDetails: vi.fn().mockResolvedValue({
+        lesion: SAMPLE_LESION,
+        records: SAMPLE_RECORDS,
+        comparisons: [],
+      }),
+      requestAgentAnalysis: vi.fn().mockRejectedValueOnce(timeoutErr),
+    };
+
+    renderApp(lesionsApi, [buildLesionDetailRoute('les_abc123')]);
+    await waitFor(() => expect(screen.getByText('Baseline photo')).toBeInTheDocument());
+    fireEvent.click(screen.getAllByRole('button', { name: /Select as Previous/i })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: /Select as Current/i })[1]);
+    fireEvent.click(screen.getByRole('button', { name: /Run Guided Analysis/i }));
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm & Run Guided Analysis/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/timed out before completing/i);
+      expect(screen.getByRole('heading', { name: /Left Forearm Spot/i })).toBeInTheDocument();
+    });
+
+    // Close modal and reopen: retry must still require explicit same-lesion confirmation
+    fireEvent.click(screen.getByRole('button', { name: /^Cancel$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Run Guided Analysis$/i }));
+    expect(screen.getByRole('button', { name: /Confirm & Run Guided Analysis/i })).toBeDisabled();
+  });
 });

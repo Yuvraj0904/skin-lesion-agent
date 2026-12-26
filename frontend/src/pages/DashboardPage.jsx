@@ -80,7 +80,7 @@ export function DashboardPage() {
           </div>
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
             <dt className="text-xs text-slate-400">Email Address</dt>
-            <dd className="mt-1 break-all text-sm font-semibold text-white">{user.email}</dd>
+            <dd className="mt-1 break-words text-sm font-semibold text-white">{user.email}</dd>
           </div>
           <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
             <dt className="text-xs text-slate-400">Member Since</dt>

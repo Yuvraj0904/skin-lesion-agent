@@ -2,8 +2,9 @@ FROM node:22-alpine
 
 WORKDIR /app
 
-# Create non-root user for least-privilege runtime execution
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+# Create non-root user and writable storage directory for least-privilege runtime execution
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup \
+    && mkdir -p /app/storage && chown -R appuser:appgroup /app/storage
 
 COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force

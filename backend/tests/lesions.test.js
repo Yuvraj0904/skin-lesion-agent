@@ -150,7 +150,8 @@ function createInMemoryStores() {
         }
       }
       found.updatedAt = new Date();
-      return options.new ? found : before;
+      const returnAfter = options.returnDocument ? options.returnDocument === 'after' : Boolean(options.new);
+      return returnAfter ? found : before;
     },
     async deleteOne(query) {
       const idx = collection.findIndex((doc) => matchesQuery(doc, query));

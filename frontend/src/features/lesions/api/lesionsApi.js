@@ -130,7 +130,9 @@ export function createLesionsApi(getClient = getApiClient) {
       options = {},
     ) {
       const client = getClient();
-      const config = { timeout: 60000 };
+      // Slightly exceeds backend AGENT_ANALYSIS_TIMEOUT_MS (105s) so structured 503 timeouts
+      // arrive cleanly instead of Axios aborting prematurely with ECONNABORTED.
+      const config = { timeout: 120000 };
       if (options.signal) config.signal = options.signal;
       const response = await client.post(
         API_ENDPOINTS.LESIONS.ANALYZE_RECORD(lesionId, currentRecordId),

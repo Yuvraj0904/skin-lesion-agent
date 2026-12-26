@@ -227,7 +227,8 @@ function makeStores() {
         }
       }
       doc.updatedAt = new Date();
-      return opts.new ? doc : before;
+      const returnAfter = opts.returnDocument ? opts.returnDocument === 'after' : Boolean(opts.new);
+      return returnAfter ? doc : before;
     },
     async deleteOne(q) {
       const idx = col.findIndex((d) => matchesQuery(d, q));
