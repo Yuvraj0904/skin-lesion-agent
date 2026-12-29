@@ -1,0 +1,4 @@
+# Freeze exact bytes used in M2 and M3 SHA-256 provenance on all platforms.
+ml/reports/split_manifest.csv -text
+ml/reports/patient_assignments.csv -text
+ml/reports/exclusion_manifest.json -text

@@ -49,3 +49,51 @@ coverage/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local ML data, environments, exports and credentials
+.venv*/
+.ipynb_checkpoints/
+PAD-UFES-20/
+datasets/
+data/
+artifacts/
+training artifacts/
+m3_full_cv/
+m3_artifacts/
+checkpoints/
+fold_[0-9]*/
+runs/
+wandb/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+*.onnx.data
+*.npz
+*.npy
+*.zip
+*.tar*
+*.pkl
+*.h5
+*.bin
+*.jpg
+*.jpeg
+*.webp
+*.bmp
+*.tif
+*.tiff
+*.dcm
+*.png
+# Keep row-level manifests, image identifiers and forensic reports local.
+# Only the reviewed aggregate summaries are eligible for version control.
+/ml/reports/*
+!/ml/reports/dataset_audit.md
+!/ml/reports/split_summary.json
+metadata.csv
+exclusion_manifest.json
+patient_assignments.csv
+split_manifest.csv
+credentials*.json
+*service-account*.json
+secrets/

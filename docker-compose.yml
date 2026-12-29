@@ -32,8 +32,8 @@ services:
 
   agent-service:
     build:
-      context: ./agent-service
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: agent-service/Dockerfile
     container_name: skin-lesion-agent-service
     restart: unless-stopped
     environment:
@@ -42,6 +42,9 @@ services:
       PORT: 8000
       GEMINI_API_KEY: ${GEMINI_API_KEY:?Set GEMINI_API_KEY in .env}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      ML_ARTIFACT_DIR: /models
+      ML_METADATA_SHA256: ${ML_METADATA_SHA256:-}
+      ML_GEMINI_EXPLANATIONS: ${ML_GEMINI_EXPLANATIONS:-false}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:?Set INTERNAL_SERVICE_TOKEN in .env}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5000,http://backend:5000}
       STORAGE_TYPE: ${STORAGE_TYPE:-local}
@@ -57,6 +60,10 @@ services:
       - ./agent-service:/app
       - /app/.venv
       - agent_storage:/app/storage
+      - type: bind
+        source: ${ML_MODEL_DIR:-./artifacts/approved}
+        target: /models
+        read_only: true
     networks:
       # Private internal bridge shared only with backend (not published to host)
       - agent_net
@@ -126,6 +133,9 @@ services:
         condition: service_healthy
     environment:
       VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:5000/api}
+      # Docker Desktop Windows bind mounts can miss host file change events.
+      CHOKIDAR_USEPOLLING: "true"
+      CHOKIDAR_INTERVAL: "1000"
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
     volumes:
