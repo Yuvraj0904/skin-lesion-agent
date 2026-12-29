@@ -9,10 +9,13 @@ WORKDIR /app
 RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser \
     && mkdir -p /app/storage && chown -R appuser:appgroup /app
 
-COPY requirements.txt requirements.lock ./
-RUN pip install --no-cache-dir -r requirements.lock
-
-COPY --chown=appuser:appgroup . .
+COPY agent-service/requirements.txt agent-service/requirements.lock ./
+RUN pip install --no-cache-dir -r requirements.lock onnxruntime==1.32.0
+ENV PYTHONPATH=/opt/dermaguard
+COPY ml/data_loading.py ml/runtime.py /opt/dermaguard/ml/
+COPY --chown=appuser:appgroup agent-service/app ./app
+COPY --chown=appuser:appgroup agent-service/main.py .
+RUN python -c "import onnxruntime, ml.runtime"
 
 USER appuser
 

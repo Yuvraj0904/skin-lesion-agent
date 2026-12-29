@@ -14,6 +14,7 @@ from app.api.routes.agent import router as agent_router
 from app.api.routes.comparisons import router as comparisons_router
 from app.api.routes.health import router as health_router
 from app.api.routes.images import router as images_router
+from app.api.routes.ml import load_predictor, router as ml_router
 from app.api.routes.reports import router as reports_router
 from app.config.logging import configure_logging
 from app.config.settings import Settings, get_settings
@@ -54,6 +55,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = resolved_settings
     app.state.image_executor = image_executor
+    app.state.predictor = load_predictor(resolved_settings)
     app.state.history_repository = UnavailableHistoryRepository()
     app.state.reference_provider = UnavailableReferenceComparisonProvider()
     app.state.agent_graph = None
@@ -82,6 +84,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_exception_handlers(app)
     app.include_router(health_router)
     app.include_router(images_router)
+    app.include_router(ml_router)
     app.include_router(comparisons_router)
     app.include_router(agent_router)
     app.include_router(reports_router)

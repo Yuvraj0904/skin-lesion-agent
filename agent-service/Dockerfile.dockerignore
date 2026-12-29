@@ -1,0 +1,11 @@
+**
+!agent-service/
+!agent-service/app/
+!agent-service/app/**/*.py
+!agent-service/app/*.py
+!agent-service/main.py
+!agent-service/requirements.txt
+!agent-service/requirements.lock
+!ml/
+!ml/data_loading.py
+!ml/runtime.py

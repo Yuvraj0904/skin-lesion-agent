@@ -619,6 +619,16 @@ def generate_pdf_report_bytes(payload: PdfReportRequest) -> bytes:
             )
         )
 
+    if payload.ml_prediction:
+        ml = payload.ml_prediction
+        story.append(Paragraph("Research model scores", section_style))
+        story.append(Paragraph("Stored prediction for this photograph. Scores do not establish a diagnosis.", body_style))
+        rows = [("Model version", ml.version), ("Artifact SHA-256 prefix", ml.artifact_sha256[:16])]
+        for name, score in ml.raw.model_dump().items():
+            calibrated = f" / calibrated {getattr(ml.calibrated, name):.2%}" if ml.calibrated else ""
+            rows.append((name, f"Raw {score:.2%}" + calibrated))
+        story.append(_kv_table(rows, font_regular=font_regular, font_bold=font_bold, unicode_font=unicode_font))
+
     # Section 5: Historical Comparison Findings
     story.append(Paragraph("5. Historical Comparison Findings", section_style))
     story.append(

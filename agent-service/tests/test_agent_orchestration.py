@@ -725,6 +725,9 @@ async def test_report_generation_tool_enforces_canonical_narrative_safety_policy
     ctx = _make_ctx(raw)
 
     unsafe_narratives = (
+        "MEL 98%",
+        "The model score is high.",
+        "Confidence is ninety percent.",
         "This is a good quality image.",
         "There are clear lesion features present.",
         "The retrieved historical records show no change.",

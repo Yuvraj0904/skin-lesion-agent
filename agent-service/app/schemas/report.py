@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from app.schemas.ml import Scores
 
 _SAFE_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,128}$")
 _SHA256_PATTERN = re.compile(r"^[a-fA-F0-9]{64}$")
@@ -30,6 +31,13 @@ class PdfReportRequest(BaseModel):
     # Measured / observed computational data (clearly distinguished from AI explanation)
     image_quality: dict[str, Any] | None = None
     visual_features: dict[str, Any] | None = None
+    ml_prediction: Scores | None = None
+
+    @model_validator(mode="after")
+    def match_source_image(self):
+        if self.ml_prediction and self.ml_prediction.image_sha256 != self.image_sha256:
+            raise ValueError("Prediction image mismatch")
+        return self
     historical_comparison: dict[str, Any] | None = None
 
     # AI-generated or deterministic educational text (ALWAYS re-validated before PDF rendering)

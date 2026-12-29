@@ -157,6 +157,10 @@ def detect_prohibited_claims(text: str | None) -> list[str]:
     if not text:
         return []
     found: list[str] = []
+    # Model values belong only in the schema-validated score section, including in PDFs.
+    if re.search(r"\b(?:ACK|BCC|MEL|NEV|SCC|SEK|model scores?|class probabilities|"
+                 r"predicted probability|prediction confidence)\b", text, re.I):
+        found.append("unsupported_model_score: Unverified score reference.")
     for label, pattern in _PROHIBITED_CLAIM_PATTERNS:
         match = pattern.search(text)
         if match:
@@ -173,6 +177,10 @@ def validate_candidate_narrative(
         return []
 
     rejected: list[str] = list(detect_prohibited_claims(candidate_text))
+    # Guided analysis has no score input. Never echo a rejected score in a warning.
+    if re.search(r"\d|%|\b(?:probabilit(?:y|ies)|likelihood|confidence|percent|predictions?)\b",
+                 candidate_text, re.I):
+        rejected.append("unsupported_model_score: Use only the separate verified score panel.")
     lowered = candidate_text.lower()
 
     if ctx.quality_blocked or ctx.image_quality is None:

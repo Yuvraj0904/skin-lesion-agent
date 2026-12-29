@@ -84,6 +84,9 @@ class Settings(BaseModel):
 
     # Phase 4 Agentic AI orchestration settings
     internal_service_token: SecretStr | None = None
+    ml_artifact_dir: str | None = None
+    ml_gemini_explanations: bool = False
+    ml_metadata_sha256: str | None = None
     agent_max_tool_iterations: int = Field(default=8, ge=1, le=20)
     agent_recursion_limit: int = Field(default=24, ge=4, le=60)
     # Per-invocation Gemini timeout (clamped against remaining agent_request_timeout_seconds)
