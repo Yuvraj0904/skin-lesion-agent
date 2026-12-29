@@ -1,0 +1,8 @@
+# Minimal training dependencies for Google Colab GPU (Milestone M3).
+# Colab already pre-installs CUDA-matched torch and torchvision; the notebook
+# verifies them first rather than blindly overwriting CUDA wheels.
+torch>=2.1.0,<3.0.0
+torchvision>=0.16.0,<1.0.0
+numpy>=1.26.0
+pillow>=10.0.0
+tqdm>=4.66.0

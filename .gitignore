@@ -86,10 +86,7 @@ wandb/
 *.dcm
 *.png
 # Keep row-level manifests, image identifiers and forensic reports local.
-# Only the reviewed aggregate summaries are eligible for version control.
 /ml/reports/*
-!/ml/reports/dataset_audit.md
-!/ml/reports/split_summary.json
 metadata.csv
 exclusion_manifest.json
 patient_assignments.csv

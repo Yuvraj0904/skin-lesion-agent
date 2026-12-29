@@ -1,0 +1,9 @@
+-r requirements-colab.txt
+torch>=2.6
+scipy>=1.11
+scikit-learn>=1.4
+onnx>=1.16
+onnxruntime>=1.18
+onnxscript>=0.4
+pytest>=8
+opencv-python-headless==5.1.0.95
