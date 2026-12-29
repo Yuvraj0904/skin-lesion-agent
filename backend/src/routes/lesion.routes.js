@@ -41,6 +41,12 @@ export function createLesionRoutes(env, deps = {}) {
   // Every lesion endpoint strictly requires an authenticated session.
   router.use(authenticate);
 
+  router.get('/ml/status', validateRequest({ query: rejectUnexpectedQueryParams([]) }),
+    controller.modelStatus);
+  router.post('/:lesionId/records/:recordId/predict', analysisRateLimiter,
+    validateRequest({ query: rejectUnexpectedQueryParams([]), params: validateLesionAndRecordParams }),
+    controller.predictRecord);
+
   router.post(
     '/',
     optionalImageUpload,

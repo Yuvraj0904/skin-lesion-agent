@@ -16,6 +16,19 @@ export function createLesionController(env, lesionDeps = {}) {
   const lesionService = lesionDeps.lesionService ?? createLesionService(env, lesionDeps);
 
   return {
+    modelStatus: asyncHandler(async (req, res) => {
+      const data = await lesionService.modelStatus({ userId: req.user.id });
+      res.set('Cache-Control', 'private, no-store').json(new ApiResponse({ data }));
+    }),
+    predictRecord: asyncHandler(async (req, res) => {
+      if (req.body != null && (typeof req.body !== 'object' || Array.isArray(req.body) ||
+          Object.keys(req.body).length)) {
+        return res.status(422).json({ success: false, message: 'Prediction accepts no client data.' });
+      }
+      const data = await lesionService.predictRecord({ userId: req.user.id,
+        lesionId: req.params.lesionId, recordId: req.params.recordId });
+      res.set('Cache-Control', 'private, no-store').json(new ApiResponse({ data }));
+    }),
     create: asyncHandler(async (req, res) => {
       const { name, description, notes } = req.body;
       const result = await lesionService.createLesion({

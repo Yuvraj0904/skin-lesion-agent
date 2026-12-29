@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { modelStatus, predictRecord, savedPredictions, pdfPrediction } from './prediction.js';
 import { HTTP_STATUS } from '../constants/httpStatus.js';
 import { Lesion } from '../models/lesion.model.js';
 import { LesionComparison } from '../models/lesionComparison.model.js';
@@ -1555,6 +1556,7 @@ function serializeRecord(doc, { imageAvailable = true } = {}) {
     }),
     imageQuality: doc.imageQuality ?? null,
     analysisResults: doc.analysisResults ?? null,
+    mlPredictions: savedPredictions(doc),
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   };
@@ -2177,6 +2179,18 @@ export function createLesionService(env, deps = {}) {
       );
     },
 
+    async modelStatus({ userId }) {
+      return modelStatus(agentClient, assertAuthenticatedUserId(userId));
+    },
+
+    async predictRecord({ userId, lesionId, recordId }) {
+      const filter = { userId: assertAuthenticatedUserId(userId), lesionId, recordId };
+      await findOwnedLesion(filter.userId, lesionId);
+      const { buffer, mimeType } = await this.getRecordImage(filter);
+      const sha = crypto.createHash('sha256').update(buffer).digest('hex');
+      return predictRecord({ Model: LesionRecordModel, agent: agentClient, filter, buffer, mimeType, sha });
+    },
+
     async getRecordImage({ userId, lesionId, recordId }) {
       const ownerId = assertAuthenticatedUserId(userId);
       const record = await LesionRecordModel.findOne({
@@ -2607,6 +2621,7 @@ export function createLesionService(env, deps = {}) {
         completion_status: completionStatus || 'record_summary',
         image_quality: sanitizeBoundedPlainData(currentRecord.imageQuality ?? null),
         visual_features: sanitizeBoundedPlainData(currentRecord.analysisResults ?? null),
+        ml_prediction: pdfPrediction(currentRecord),
         historical_comparison: sanitizeBoundedPlainData(historicalComparison),
         educational_explanation:
           typeof educationalExplanation === 'string' && educationalExplanation.trim()

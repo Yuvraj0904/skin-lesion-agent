@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { createAgentClient } from '../src/services/agentClient.service.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -67,7 +69,8 @@ function makeQueryChain(rows) {
 }
 
 function matchesQuery(doc, query = {}) {
-  return Object.entries(query).every(([key, value]) => String(doc[key]) === String(value));
+  return Object.entries(query).every(([key, value]) =>
+    String(key.split('.').reduce((cur, part) => cur?.[part], doc)) === String(value));
 }
 
 function createInMemoryStores() {
@@ -113,6 +116,9 @@ function createInMemoryStores() {
         return Object.entries(query).every(([key, value]) => {
           if (value === null) {
             return doc[key] === null || doc[key] === undefined;
+          }
+          if (key === 'mlPredictions.artifact_sha256') {
+            return !(doc.mlPredictions || []).some(p => p.artifact_sha256 === value.$ne);
           }
           if (key.includes('.')) {
             const parts = key.split('.');
@@ -312,6 +318,81 @@ describe('Phase 5 — Lesion Record Management, Ownership & Comparison APIs', ()
     if (tempDir) {
       await fs.rm(tempDir, { recursive: true, force: true });
     }
+  });
+
+  it('keeps ML results owner-scoped, checks image identity and appends one result per artifact', async () => {
+    const isolated = createInMemoryStores();
+    const agentClient = createMockAgentClient();
+    const lesionService = createLesionService(env, { ...isolated, storageService, agentClient });
+    const app = createApp({ env, authDeps: { UserModel: createMockUserModel() },
+      lesionDeps: { lesionService }, rateLimiter: (_req, _res, next) => next() });
+    const cookie = cookieFor(env, USER_A_ID);
+    const created = await supertest(app).post('/api/lesions').set('Cookie', cookie)
+      .field('name', 'ML fixture').attach('image', TINY_PNG, { filename: 'x.png', contentType: 'image/png' });
+    const { lesion, initialRecord } = created.body.data;
+    const path = '/api/lesions/' + lesion.lesionId;
+    const url = path + '/records/' + initialRecord.recordId;
+    const run = () => supertest(app).post(url + '/predict').set('Cookie', cookie).send({});
+    const status = { available: false, version: 'v1', artifact_sha256: 'a'.repeat(64) };
+    agentClient.modelStatus = async () => status;
+    assert.equal((await supertest(app).get('/api/lesions/ml/status')).status, 401);
+    assert.equal((await supertest(app).post(url + '/predict')).status, 401);
+    assert.equal((await supertest(app).post(url + '/predict').set('Cookie', cookieFor(env, USER_B_ID))).status, 404);
+    assert.equal((await supertest(app).post(url + '/predict').set('Cookie', cookie).send({ raw: {} })).status, 422);
+    assert.equal((await run()).status, 503);
+    status.available = true;
+    assert.equal((await supertest(app).get('/api/lesions/ml/status').set('Cookie', cookie)).body.data.version, 'v1');
+    let calls = 0;
+    let image = '0'.repeat(64);
+    const raw = { ACK: .5, BCC: .1, MEL: .1, NEV: .1, SCC: .1, SEK: .1 };
+    agentClient.predictImage = async ({ buffer }) => {
+      calls++;
+      assert.deepEqual(buffer, TINY_PNG);
+      return { ...status, image_sha256: image, raw, calibrated: null, explanation: null, heatmap: null };
+    };
+    assert.equal((await run()).status, 503);
+    image = crypto.createHash('sha256').update(TINY_PNG).digest('hex');
+    raw.MEL = .7;
+    assert.equal((await run()).status, 503);
+    raw.MEL = .1;
+    assert.equal((await run()).status, 200);
+    assert.equal((await run()).status, 200);
+    assert.equal(calls, 3);
+    status.artifact_sha256 = 'b'.repeat(64);
+    status.version = 'v2';
+    assert.equal((await run()).status, 200);
+    const details = await supertest(app).get(path).set('Cookie', cookie);
+    const saved = details.body.data.records[0].mlPredictions;
+    assert.deepEqual(saved.map(p => p.version), ['v1', 'v2']);
+    const doc = new LesionRecord({ mlPredictions: saved });
+    assert.equal(doc.validateSync()?.errors['mlPredictions.0.raw'], undefined);
+    let payload;
+    agentClient.generateReportPdf = async ({ reportPayload }) => {
+      payload = reportPayload;
+      return { buffer: Buffer.from('%PDF-1.4') };
+    };
+    assert.equal((await supertest(app).post(url + '/report/pdf').set('Cookie', cookie).send({})).status, 200);
+    assert.equal(payload.ml_prediction.version, 'v2');
+    assert.deepEqual(payload.ml_prediction.raw, raw);
+    assert.equal(payload.ml_prediction.heatmap, undefined);
+    assert.equal((await supertest(app).post(url + '/report/pdf').set('Cookie', cookie)
+      .send({ ml_prediction: saved[0] })).status, 400);
+  });
+
+  it('sends internal auth and the original multipart image to ML routes', async () => {
+    const calls = [];
+    const client = createAgentClient({ baseUrl: 'http://agent', internalServiceToken: 'test-token',
+      fetchImpl: async (url, options) => {
+        calls.push({ url, options });
+        return Response.json({ success: true, data: {} });
+      } });
+    await client.modelStatus({ userId: USER_A_ID });
+    await client.predictImage({ userId: USER_A_ID, buffer: TINY_PNG, mimeType: 'image/png' });
+    assert.equal(calls[0].options.method, 'GET');
+    assert.equal(calls[0].url, 'http://agent/api/v1/ml/status');
+    assert.equal(calls[1].url, 'http://agent/api/v1/ml/predict');
+    assert.equal(calls[1].options.headers['X-Internal-Service-Token'], 'test-token');
+    assert.deepEqual(Buffer.from(await calls[1].options.body.get('file').arrayBuffer()), TINY_PNG);
   });
 
   it('defines proper unique and query indexes on Mongoose schemas', () => {
@@ -589,4 +670,17 @@ describe('Phase 5 — Lesion Record Management, Ownership & Comparison APIs', ()
     assert.equal(updatedLesionRes.body.data.comparisons.length, 1);
     assert.equal(updatedLesionRes.body.data.lesion.comparisonCount, 1);
   });
+});
+
+it('suppresses unsupported score text while preserving verified history', async () => {
+  const { savedPredictions } = await import('../src/services/prediction.js');
+  const sha256 = 'a'.repeat(64);
+  const prediction = { version: 'test', artifact_sha256: 'b'.repeat(64), image_sha256: sha256,
+    raw: { ACK: .5, BCC: .1, MEL: .1, NEV: .1, SCC: .1, SEK: .1 }, calibrated: null, heatmap: null };
+  const read = explanation => savedPredictions({ imageReference: { sha256 },
+    mlPredictions: [{ ...prediction, explanation }] })[0];
+  const lead = 'The highest raw model score is ACK (50.00%). These scores do not establish a diagnosis.';
+  assert.equal(read(lead).explanation, lead);
+  assert.equal(read(lead.replace('50.00', '99.00')).explanation, null);
+  assert.deepEqual(read('unsupported').raw, prediction.raw);
 });

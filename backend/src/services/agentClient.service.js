@@ -146,7 +146,8 @@ export function createAgentClient({
     let response;
     try {
       response = await fetchImpl(`${normalizedBaseUrl}${endpoint}`, {
-        method: 'POST',
+        method: formData ? 'POST' : 'GET',
+        redirect: 'error',
         headers: buildAuthHeaders(userId),
         body: formData,
         signal: controller.signal,
@@ -258,6 +259,9 @@ export function createAgentClient({
         });
       }
 
+      if (endpoint.startsWith('/api/v1/ml/') && json.success !== true) {
+        throw new ApiError({ statusCode: 503, code: 'INVALID_AGENT_RESPONSE', message: 'Model unavailable.' });
+      }
       return json.data ?? null;
     } finally {
       clearTimeout(timer);
@@ -265,6 +269,15 @@ export function createAgentClient({
   }
 
   return {
+    modelStatus({ userId }) {
+      return postMultipart('/api/v1/ml/status', undefined, { userId });
+    },
+    predictImage({ userId, buffer, mimeType }) {
+      const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[mimeType];
+      const form = new FormData();
+      form.append('file', new Blob([buffer], { type: mimeType }), `record.${ext}`);
+      return postMultipart('/api/v1/ml/predict', form, { userId });
+    },
     /**
      * Validate and assess an uploaded image via Phase 3 Python endpoints.
      *

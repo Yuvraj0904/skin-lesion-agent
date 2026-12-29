@@ -1,4 +1,19 @@
 import mongoose from 'mongoose';
+import { classes } from '../services/prediction.js';
+
+const probabilities = new mongoose.Schema(Object.fromEntries(classes.map(k =>
+  [k, { type: Number, min: 0, max: 1, required: true }])), { _id: false, strict: 'throw' });
+const digest = { type: String, required: true, match: /^[a-f0-9]{64}$/ };
+const prediction = new mongoose.Schema({
+  version: { type: String, required: true, match: /^[a-zA-Z0-9._-]{1,64}$/ },
+  artifact_sha256: digest,
+  image_sha256: digest,
+  raw: { type: probabilities, required: true },
+  calibrated: { type: probabilities, default: null },
+  heatmap: { type: String, maxlength: 300000, default: null },
+  explanation: { type: String, maxlength: 400, default: null },
+  predictedAt: { type: Date, required: true },
+}, { _id: false, strict: 'throw' });
 import { LESION_CONSTRAINTS, imageReferenceSchema } from './lesion.model.js';
 
 const NOTES_CONTROL_CHARS_REGEX = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
@@ -56,6 +71,7 @@ export const lesionRecordSchema = new mongoose.Schema(
         message: 'Notes must not contain invalid control characters.',
       },
     },
+    mlPredictions: { type: [prediction], default: undefined },
     analysisResults: {
       type: mongoose.Schema.Types.Mixed,
       default: null,
