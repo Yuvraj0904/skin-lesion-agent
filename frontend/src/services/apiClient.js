@@ -97,7 +97,20 @@ export function createApiClient(baseURL) {
 
   client.interceptors.response.use(
     (response) => response,
-    (error) => Promise.reject(normalizeApiError(error)),
+    async (error) => {
+      // Axios also returns JSON errors as blobs on PDF requests. Parse before
+      // normalization so the same server-message allowlist still applies.
+      const response = error?.response;
+      const body = response?.data;
+      if (body instanceof Blob && body.size <= 65536 && typeof body.text === 'function') {
+        try {
+          response.data = JSON.parse(await body.text());
+        } catch {
+          // Non-JSON error bodies receive the normal generic message.
+        }
+      }
+      throw normalizeApiError(error);
+    },
   );
 
   return client;

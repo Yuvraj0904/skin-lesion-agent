@@ -193,6 +193,16 @@ describe('Phase 5 — Frontend Lesion History & Comparison', () => {
 
     const openCompareBtn = screen.getByRole('button', { name: /Review & Compare Selected/i });
     expect(openCompareBtn).toBeEnabled();
+    openCompareBtn.focus();
+    fireEvent.click(openCompareBtn);
+    expect(screen.getByRole('dialog')).toHaveFocus();
+    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(openCompareBtn).toHaveFocus();
     fireEvent.click(openCompareBtn);
 
     // Explicit confirmation dialog appears with submit button disabled until checkbox is checked

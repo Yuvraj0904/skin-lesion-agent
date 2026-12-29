@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProvider } from '../src/context/AppContext.jsx';
 import { AgentAnalysisResultView } from '../src/features/lesions/components/AgentAnalysisResultView.jsx';
 import { LesionDetailPage } from '../src/pages/LesionDetailPage.jsx';
+import { createApiClient } from '../src/services/apiClient.js';
 
 describe('Phase 6 — PDF Report Download UI', () => {
   const originalCreateObjectURL = URL.createObjectURL;
@@ -19,6 +20,17 @@ describe('Phase 6 — PDF Report Download UI', () => {
     URL.createObjectURL = originalCreateObjectURL;
     URL.revokeObjectURL = originalRevokeObjectURL;
     vi.restoreAllMocks();
+  });
+
+  it('preserves the safety rejection code for PDF blobs while masking server failures', async () => {
+    const client = createApiClient('http://localhost');
+    const body = new Blob(['{}']);
+    body.text = async () => JSON.stringify({ error: { code: 'REPORT_SAFETY_REJECTED', message: 'test detail' } });
+    const request = status => client.post('/test', {}, {
+      adapter: async () => { throw { response: { status, data: body } }; },
+    });
+    await expect(request(422)).rejects.toMatchObject({ code: 'REPORT_SAFETY_REJECTED', statusCode: 422 });
+    await expect(request(500)).rejects.toMatchObject({ message: expect.not.stringContaining('test detail') });
   });
 
   const baseAnalysis = {
@@ -129,7 +141,9 @@ describe('Phase 6 — PDF Report Download UI', () => {
         ],
         comparisons: [],
       }),
-      requestAgentAnalysis: vi.fn().mockResolvedValue(baseAnalysis),
+      requestAgentAnalysis: vi.fn().mockResolvedValue({
+        ...baseAnalysis, lesionComparison: { status: 'available', comparison_id: 'ephemeral_agent_id' },
+      }),
       downloadReportPdf,
     };
 
@@ -161,6 +175,9 @@ describe('Phase 6 — PDF Report Download UI', () => {
     fireEvent.click(downloadBtn);
 
     expect(downloadReportPdf).toHaveBeenCalledTimes(1);
+    const [lesion, current, payload] = downloadReportPdf.mock.calls[0];
+    expect([lesion, current, payload.previousRecordId]).toEqual(['les_pdf_1', 'rec_2', 'rec_1']);
+    expect(payload).not.toHaveProperty('comparisonId');
     expect(screen.getByRole('button', { name: 'Generating PDF...' })).toBeDisabled();
 
     resolvePdf({
@@ -174,5 +191,15 @@ describe('Phase 6 — PDF Report Download UI', () => {
       ).toBeInTheDocument(),
     );
     expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
+    downloadReportPdf.mockRejectedValueOnce(Object.assign(new Error(), { code: 'REPORT_SAFETY_REJECTED' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }));
+    const fallback = await screen.findByRole('button', { name: 'Download record-only PDF' });
+    expect(downloadReportPdf).toHaveBeenCalledTimes(2);
+    fireEvent.click(fallback);
+    const summary = downloadReportPdf.mock.calls[2][2];
+    expect(summary.previousRecordId).toBe('rec_1');
+    expect(summary.educationalExplanation).toBe('');
+    expect(summary.warnings).toEqual([]);
+    expect(summary.limitations).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { formatIsoTimestamp } from '../../../utils/formatters.js';
 import { resolveAuthorizedAssetUrl } from '../api/lesionsApi.js';
 
@@ -17,6 +17,20 @@ export function ComparisonConfirmModal({
   const titleId = useId();
   const checkboxId = useId();
   const [confirmed, setConfirmed] = useState(false);
+  const dialog = useRef(null);
+
+  useEffect(() => {
+    const panel = dialog.current;
+    if (!panel) return;
+    const opener = document.activeElement;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    panel.focus();
+    return () => {
+      document.body.style.overflow = overflow;
+      opener?.focus?.({ preventScroll: true });
+    };
+  }, []);
 
   useEffect(() => {
     setConfirmed(false);
@@ -24,6 +38,17 @@ export function ComparisonConfirmModal({
 
   useEffect(() => {
     function onKeyDown(event) {
+      if (event.key === 'Tab' && dialog.current) {
+        const panel = dialog.current;
+        const controls = panel.querySelectorAll('button:enabled, input:enabled');
+        const first = controls[0] || panel;
+        const last = controls[controls.length - 1] || panel;
+        const active = document.activeElement;
+        if (!panel.contains(active) || active === panel || active === (event.shiftKey ? first : last)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }
+      }
       if (event.key === 'Escape' && !isComparing) {
         onClose();
       }
@@ -51,10 +76,12 @@ export function ComparisonConfirmModal({
       role="presentation"
     >
       <div
+        ref={dialog}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full max-w-2xl rounded-2xl border border-slate-700 bg-slate-900 p-6 shadow-2xl"
+        className="max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-2xl sm:p-6"
       >
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -96,7 +123,7 @@ export function ComparisonConfirmModal({
                   className="h-full w-full object-contain"
                 />
               ) : (
-                <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                <div className="flex h-full items-center justify-center text-xs text-slate-400">
                   Image unavailable
                 </div>
               )}
@@ -118,7 +145,7 @@ export function ComparisonConfirmModal({
                   className="h-full w-full object-contain"
                 />
               ) : (
-                <div className="flex h-full items-center justify-center text-xs text-slate-500">
+                <div className="flex h-full items-center justify-center text-xs text-slate-400">
                   Image unavailable
                 </div>
               )}

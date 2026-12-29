@@ -44,6 +44,18 @@ export function validateImageFileClient(file) {
 
 export function createLesionsApi(getClient = getApiClient) {
   return {
+    async modelStatus(signal) {
+      const response = await getClient().get('/lesions/ml/status', { signal });
+      return response.data.data;
+    },
+
+    async predictRecord(lesionId, recordId, signal) {
+      const url = API_ENDPOINTS.LESIONS.RECORDS(lesionId);
+      const response = await getClient().post(`${url}/${encodeURIComponent(recordId)}/predict`, {},
+        { signal, timeout: 35000 });
+      return response.data.data;
+    },
+
     async listLesions() {
       const client = getClient();
       const response = await client.get(API_ENDPOINTS.LESIONS.LIST);

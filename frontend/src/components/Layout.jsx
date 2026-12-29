@@ -9,7 +9,7 @@ export function Layout() {
   const navigate = useNavigate();
 
   const navLinkClass = ({ isActive }) =>
-    `rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+    `rounded-lg px-1 py-2 text-center sm:px-3 sm:py-1.5 text-sm font-medium transition-colors ${
       isActive
         ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/30'
         : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -34,7 +34,7 @@ export function Layout() {
             </div>
           </Link>
 
-          <nav className="flex flex-wrap items-center gap-2" aria-label="Main navigation">
+          <nav className="grid w-full grid-cols-2 items-center gap-2 sm:flex sm:w-auto sm:flex-wrap" aria-label="Main navigation">
             <NavLink to={ROUTES.HOME} className={navLinkClass} end>
               Overview
             </NavLink>
@@ -50,14 +50,14 @@ export function Layout() {
                 <NavLink to={ROUTES.LESIONS} className={navLinkClass}>
                   Lesion History
                 </NavLink>
-                <span className="hidden px-2 text-xs text-slate-400 sm:inline">
+                <span className="hidden max-w-48 break-words px-2 text-xs text-slate-400 sm:inline">
                   {user?.name}
                 </span>
                 <button
                   type="button"
                   onClick={handleLogout}
                   disabled={isLoggingOut}
-                  className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm font-medium text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="col-span-2 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm font-medium text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {isLoggingOut ? 'Signing out...' : 'Sign Out'}
                 </button>
@@ -82,7 +82,7 @@ export function Layout() {
         <Outlet />
       </main>
 
-      <footer className="border-t border-slate-800 py-5 text-center text-xs text-slate-500">
+      <footer className="border-t border-slate-800 px-4 py-5 text-center text-xs text-slate-400">
         Agentic AI-Based Skin Lesion Analysis &amp; Risk Awareness System — Educational &amp; Awareness Use Only
       </footer>
     </div>

@@ -1,1 +1,6 @@
 @import "tailwindcss";
+
+:root { color-scheme: dark; }
+main, header { overflow-wrap: anywhere; }
+button, nav a { overflow-wrap: normal; }
+:focus-visible { outline: 2px solid var(--color-cyan-300); outline-offset: 3px; }

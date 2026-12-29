@@ -36,6 +36,7 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
   const [activeAnalysis, setActiveAnalysis] = useState(null);
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [pdfError, setPdfError] = useState('');
+  const [offerRecordPdf, setOfferRecordPdf] = useState(false);
   const [pdfSuccess, setPdfSuccess] = useState('');
 
   // Generation tokens & AbortControllers prevent stale async responses across A -> B -> A races (H5 / L2).
@@ -408,8 +409,9 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
     }
   }
 
-  async function handleDownloadReportPdf() {
-    const analysis = visibleAnalysis;
+  async function handleDownloadReportPdf(recordId, previousRecordId) {
+    const recordOnly = typeof recordId === 'string';
+    const analysis = recordOnly ? { currentRecordId: recordId, previousRecordId } : visibleAnalysis;
     if (!analysis || pdfInFlightRef.current) {
       return;
     }
@@ -422,13 +424,15 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
     pdfEpochRef.current = requestEpoch;
     pdfInFlightRef.current = true;
     setIsDownloadingPdf(true);
+    setOfferRecordPdf(false);
     setPdfError('');
     setPdfSuccess('');
 
     try {
       const reportPayload = {
         previousRecordId: analysis.previousRecordId || undefined,
-        comparisonId: analysis.lesionComparison?.comparison_id || undefined,
+        // Guided analysis IDs are transient. Express resolves the latest saved
+        // comparison for the authenticated user's exact record pair.
         educationalExplanation:
           analysis.finalReport?.educational_summary || analysis.agentSummary || '',
         recommendedNextStep: analysis.finalReport?.recommended_next_step || undefined,
@@ -463,7 +467,7 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-      setPdfSuccess(`PDF report downloaded (${filename}).`);
+      setPdfSuccess(recordOnly ? 'Record PDF downloaded without the guided narrative.' : `PDF report downloaded (${filename}).`);
     } catch (error) {
       if (
         isAbortError(error) ||
@@ -476,6 +480,9 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
       if (error?.statusCode === 401) {
         handleSessionExpired('Your session has expired. Please sign in again to download reports.');
         setPdfError('Your session has expired. Please sign in again to download reports.');
+      } else if (!recordOnly && error?.code === 'REPORT_SAFETY_REJECTED') {
+        setOfferRecordPdf(true);
+        setPdfError('The guided text did not pass the PDF safety check. You can request a separate report using only stored records.');
       } else {
         setPdfError(error?.message || 'Unable to generate PDF report. Please try again.');
       }
@@ -665,7 +672,22 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
           </div>
         ) : null}
 
+        {pdfError && !visibleAnalysis && <p role="alert" className="text-rose-200">{pdfError}</p>}
         <LesionTimeline
+          key={lesion.lesionId}
+          api={lesionsApi}
+          onExpired={handleSessionExpired}
+          onPdf={handleDownloadReportPdf}
+          pdfBusy={isDownloadingPdf}
+          onSave={(id, prediction) => setDetails(current => {
+            if (current?.lesion.lesionId !== lesion.lesionId) return current;
+            return { ...current, records: current.records.map(r => {
+              if (r.recordId !== id) return r;
+              const history = r.mlPredictions || [];
+              return history.some(p => p.artifact_sha256 === prediction.artifact_sha256)
+                ? r : { ...r, mlPredictions: [...history, prediction] };
+            }) };
+          })}
           lesionId={lesion.lesionId}
           records={records}
           comparisons={comparisons}
@@ -688,7 +710,8 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
                   key={cmp.comparisonId}
                   type="button"
                   onClick={() => setActiveComparison(cmp)}
-                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs transition ${
+                  aria-pressed={isSelected}
+                  className={`flex max-w-full flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-xs transition ${
                     isSelected
                       ? 'border-cyan-400 bg-cyan-500/15 text-white'
                       : 'border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-700'
@@ -710,6 +733,9 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
         <AgentAnalysisResultView
           analysis={visibleAnalysis}
           onDownloadPdf={handleDownloadReportPdf}
+          onRecordPdf={offerRecordPdf ? () => handleDownloadReportPdf(
+            visibleAnalysis.currentRecordId, visibleAnalysis.previousRecordId,
+          ) : null}
           isDownloadingPdf={isDownloadingPdf}
           pdfError={pdfError}
           pdfSuccess={pdfSuccess}

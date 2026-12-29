@@ -17,6 +17,7 @@ function formatStatusLabel(value) {
 export function AgentAnalysisResultView({
   analysis,
   onDownloadPdf = null,
+  onRecordPdf = null,
   isDownloadingPdf = false,
   pdfError = '',
   pdfSuccess = '',
@@ -120,6 +121,8 @@ export function AgentAnalysisResultView({
           className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-100"
         >
           {pdfError}
+          {onRecordPdf && <button type="button" className="mt-3 block rounded-lg border border-rose-400/50 px-3 py-2 font-medium text-white"
+            onClick={onRecordPdf} disabled={isDownloadingPdf}>Download record-only PDF</button>}
         </div>
       ) : null}
 

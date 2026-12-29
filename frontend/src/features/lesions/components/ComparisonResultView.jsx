@@ -19,7 +19,7 @@ function ArtifactPanel({ title, url, alt, caption }) {
             className="max-h-full max-w-full rounded object-contain"
           />
         ) : (
-          <p className="text-center text-xs text-slate-500">Not available</p>
+          <p className="text-center text-xs text-slate-400">Not available</p>
         )}
       </div>
       {caption ? (
@@ -40,7 +40,7 @@ function MetricRow({ label, value, unavailableReason }) {
         <span className="font-mono font-medium text-white">{String(value)}</span>
       ) : (
         <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300">
-          {unavailableReason || 'not_assessable'}
+          {(unavailableReason || 'not assessable').replaceAll('_', ' ')}
         </span>
       )}
     </div>
@@ -178,7 +178,7 @@ export function ComparisonResultView({ comparison, apiBaseUrl }) {
             Measured Color Differences
           </h3>
           <p className="mt-1 text-[11px] text-slate-400">
-            Status: <span className="font-mono text-slate-200">{colorDiff.status || 'unavailable'}</span>
+            Status: <span className="font-mono text-slate-200">{String(colorDiff.status || 'unavailable').replaceAll('_', ' ')}</span>
           </p>
           <div className="mt-2">
             <MetricRow
@@ -208,7 +208,7 @@ export function ComparisonResultView({ comparison, apiBaseUrl }) {
             Shape / Boundary (Uncalibrated)
           </h3>
           <p className="mt-1 text-[11px] text-slate-400">
-            Status: <span className="font-mono text-slate-200">{shapeDiff.status || 'unavailable'}</span>
+            Status: <span className="font-mono text-slate-200">{String(shapeDiff.status || 'unavailable').replaceAll('_', ' ')}</span>
           </p>
           <div className="mt-2">
             <MetricRow
