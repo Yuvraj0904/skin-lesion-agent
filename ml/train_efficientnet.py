@@ -484,7 +484,7 @@ def train_single_fold(
             _restore_rng_state(ckpt.get("rng_state"))
     else:
         stray_artifacts = [
-            p.name for p in (best_ckpt_path, metrics_path, oof_path) if p.is_file()
+            p.name for p in (best_ckpt_path, metrics_path, oof_path, history_path) if p.exists()
         ]
         if stray_artifacts:
             raise RuntimeError(
