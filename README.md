@@ -8,7 +8,7 @@ A modular, security-first three-tier web application for educational skin lesion
 
 ## Current development status
 
-M3 training is paused. The application runs without an approved classifier. Uploads, quality checks, history, comparisons and stored-record PDFs remain available. Model status, inference, attribution and versioned storage are integrated. Real development evaluation, export review and trained-model validation remain pending. No performance claim is available.
+M3 fine-tuning is active. See the [release procedure](docs/FINAL_ACTIVATION.md) and [acceptance checklist](docs/FINAL_ACCEPTANCE.md). The application runs without an approved classifier. Uploads, quality checks, history, comparisons and stored-record PDFs remain available. Model status, inference, attribution and versioned storage are integrated. Real development evaluation, export review and trained-model validation remain pending. No performance claim is available.
 
 For a first run, follow sections 5–7 with synthetic images. Keep the model digest empty. Use the [demo guide](docs/DEMO_GUIDE.md) to check the unavailable state.
 

@@ -113,4 +113,10 @@ All 29 exclusion decisions match the original map fingerprint. All three private
 
 Chrome checked ten views at 320, 360 and 1366 pixels with no horizontal overflow or desktop axe findings. Synthetic uploads and comparison persisted. Missing inference returned MODEL_UNAVAILABLE. Historical scores require matching version, digest and score basis. Guided text uses conservative score filters. The optional explanation graph and stored results reject unsupported score statements.
 
-Passed 41 ML, 146 backend, 47 frontend, 127 agent and one isolated MongoDB test. Live Gemini pytest skipped. Vite build, both Compose checks and seven Mermaid renders passed. ONNX Runtime 1.32.0 imported with read-only /models. Real model validation and a recovery drill remain pending.
+Passed 41 ML, 146 backend, 47 frontend, 127 agent and one isolated MongoDB test. Live Gemini pytest skipped. Vite build, both Compose checks and seven Mermaid renders passed. ONNX Runtime 1.32.0 imported with read-only /models. Real model validation and a recovery drill remained pending at that checkpoint.
+
+## GPU-independent checkpoint · 2026-12-29
+
+Fine-tuning is active per developer report. The local history-only restart guard and release checks passed affected CPU regressions. The actual Fold 2 restart cause remains unresolved. See [recovery investigation](CHECKPOINT_RECOVERY.md) and [release procedure](FINAL_ACTIVATION.md).
+
+The isolated synthetic restore passed for two documents, indexes, one original image, owner access, cross-owner denial and corruption detection. See [recovery evidence](DEPLOYMENT.md#synthetic-recovery-evidence--2026-12-29). Production recovery and trained-model validation remain pending. The [acceptance checklist](FINAL_ACCEPTANCE.md) tracks remaining evidence.

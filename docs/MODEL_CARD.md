@@ -1,6 +1,6 @@
 # Research model card
 
-**Status — paused training, unvalidated model.** No approved model or verified performance measurements are available here. Intended use is development and educational exploration of photographs. No clinical decision, risk threshold, localization or progression claim is supported.
+**Status — active training, unvalidated model.** No approved model or verified performance measurements are available here. Intended use is development and educational exploration of photographs. No clinical decision, risk threshold, localization or progression claim is supported.
 
 ## Training and inference
 
@@ -23,7 +23,7 @@ flowchart TD
 
 [Pacheco et al., PAD-UFES-20 v1](https://data.mendeley.com/datasets/zr7vgbcyr2/1) is the source dataset (CC BY 4.0). Of 2,298 images, 26 conflicting files are quarantined and three redundant copies dropped. The approved development partition contains 1,929 images from 1,165 patients. Each patient belongs to one fold. Low MEL support, single-region acquisition, uneven biopsy coverage and limited representation of darker skin tones constrain interpretation. No demographic inputs enter the CNN. Quality heuristics are unsuitable as automatic exclusion criteria.
 
-Restore the approved private split_manifest.csv, patient_assignments.csv and exclusion_manifest.json into `ml/reports/` from restricted storage. Verify exact bytes with `ml.data_loading.verify_m2_manifests`. Do not recreate assignments from public source. Preparation reads the pinned exclusion manifest before using the private rules and refuses to reuse existing manifest outputs. Only aggregate audit and split summaries belong in Git.
+Restore the approved private split_manifest.csv, patient_assignments.csv and exclusion_manifest.json into `ml/reports/` from restricted storage. Verify exact bytes with `ml.data_loading.verify_m2_manifests`. Do not recreate assignments from public source. Preparation reads the pinned exclusion manifest before using the private rules and refuses to reuse existing manifest outputs. Keep all generated reports and manifests outside Git.
 
 ## Evaluation and release gates
 
