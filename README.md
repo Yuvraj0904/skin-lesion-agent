@@ -6,6 +6,18 @@ A modular, security-first three-tier web application for educational skin lesion
 
 ---
 
+## Current development status
+
+M3 training is paused. The application runs without an approved classifier. Uploads, quality checks, history, comparisons and stored-record PDFs remain available. Model status, inference, attribution and versioned storage are integrated. Real development evaluation, export review and trained-model validation remain pending. No performance claim is available.
+
+For a first run, follow sections 5–7 with synthetic images. Keep the model digest empty. Use the [demo guide](docs/DEMO_GUIDE.md) to check the unavailable state.
+
+| Developer task | Guide |
+| --- | --- |
+| Follow a request | [Architecture and workflows](docs/ARCHITECTURE.md) · [API](docs/API_REFERENCE.md) |
+| Inspect persistence or recover a system | [MongoDB schema](docs/DATABASE_SCHEMA.md) · [Deployment and recovery](docs/DEPLOYMENT.md) |
+| Review evidence and pending work | [Model card](docs/MODEL_CARD.md) · [Project status](docs/PROJECT_STATUS.md) |
+
 ## 1. Project Purpose & Capabilities
 
 DermaGuard AI combines a React SPA, an authenticated Node.js/Express API, MongoDB persistence, and a Python/FastAPI imaging and agentic AI service to support:
@@ -133,7 +145,7 @@ skin-lesion-agent/
 - **Python** `>= 3.12` (with `venv` and `pip`)
 - **MongoDB 7** (via Docker Compose, local server, or MongoDB Atlas URI)
 - **Docker** & **Docker Compose** (for containerized local development)
-- **Google Gemini API key** (required only for live Guided Analysis calls; unit tests mock Gemini)
+- **Google Gemini API key** (use the template placeholder for local offline development. A real key is required for live calls and production)
 
 ---
 
@@ -163,7 +175,7 @@ On Linux/macOS, activate the virtual environment with `source .venv/bin/activate
 
 ### Copy Environment Templates
 
-Never commit `.env` files or expose secret values. Copy the templates and replace placeholders:
+Never commit `.env` files or expose secret values. Create only missing files. Compose reads the root template values from .env. Per-service files support standalone development. Keep existing credentials intact.
 
 ```powershell
 # Windows PowerShell
@@ -249,6 +261,8 @@ cd agent-service
 | | `POST` | `/api/auth/login` | Public | Authenticate and set HTTP-only JWT cookie |
 | | `POST` | `/api/auth/logout` | Public | Clear authentication cookie |
 | | `GET` | `/api/auth/me` | JWT Cookie | Return authenticated user profile |
+| **ML** | `GET` | `/api/lesions/ml/status` | JWT Cookie | Check research model availability |
+| | `POST` | `/api/lesions/:lesionId/records/:recordId/predict` | JWT Cookie | Run or retrieve verified scores for the active artifact |
 | **Lesions** | `POST` | `/api/lesions` | JWT Cookie | Create lesion (metadata-only or with initial image) |
 | | `GET` | `/api/lesions` | JWT Cookie | List authenticated user's lesions |
 | | `GET` | `/api/lesions/:lesionId` | JWT Cookie | Retrieve lesion details, records, and comparisons |
@@ -265,6 +279,8 @@ cd agent-service
 
 | Method | Path | Auth | Purpose |
 | :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/ml/status` | Internal token | Loaded version and artifact digest |
+| `POST` | `/api/v1/ml/predict` | Internal token | Multipart file for approved CPU inference |
 | `GET` | `/health` | Internal network | Status, model name, `gemini_configured`, storage mode, uptime |
 | `POST` | `/api/v1/images/quality` | Internal network* | Blur, brightness/exposure, and 3×3 illumination assessment |
 | `POST` | `/api/v1/images/preprocess` | Internal network* | Aspect-preserving preprocessing metadata (`BGR -> RGB`) |
@@ -317,9 +333,9 @@ All normal test suites use deterministic synthetic fixtures and mocked Gemini/in
 ## 11. Known Limitations
 
 - **Not for clinical or diagnostic use:** Computational quality heuristics, Lab/Otsu segmentation, experimental visual features, and photographic comparisons are **not** clinically validated and cannot establish diagnoses or biological change.
-- **No Guided Analysis persistence:** Completed Guided Analysis reports live in transient React state only and are cleared on page refresh. Downloading a PDF without an active in-memory analysis generates a summary strictly from stored MongoDB metadata and latest comparison data.
+- **No Guided Analysis persistence:** Completed Guided Analysis reports live in transient React state only and are cleared on page refresh. Downloading a PDF without an active in-memory analysis generates a summary strictly from stored MongoDB metadata and applicable comparison data and the latest verified scores for the requested photograph, when available.
 - **No reference-image dataset:** `ReferenceComparisonProvider` contains only `UnavailableReferenceComparisonProvider`, so non-longitudinal `lesion_image_comparison_tool` calls explicitly report `unavailable`.
 - **No delete/edit endpoints:** Creating lesions, records, comparisons, and PDFs is supported; deleting or editing records/accounts is not implemented.
 - **Development-only Compose & production gaps:** `docker-compose.yml` uses dev servers, bind mounts, and `COOKIE_SECURE: "false"`. `infrastructure/nginx/default.conf.template` is **not** wired into Compose and currently sets `proxy_read_timeout 60s` (shorter than `AGENT_ANALYSIS_TIMEOUT_MS=105000ms` — must be increased before production use).
-- **Single-instance rate limiting & minor startup checks:** Rate limiters use in-memory stores (no Redis); `INTERNAL_SERVICE_TOKEN` is checked at request time rather than startup; `/api/v1/images/*` lack internal token middleware; comparison PNG artifacts do not yet store/verify SHA-256 digests; backend automated tests use in-memory stores rather than a real MongoDB test instance.
+- **Single-instance rate limiting & minor startup checks:** Rate limiters use in-memory stores (no Redis); `INTERNAL_SERVICE_TOKEN` is checked at request time rather than startup; `/api/v1/images/*` lack internal token middleware; comparison PNG artifacts do not yet store/verify SHA-256 digests; the regular backend suite uses in-memory stores. Run `node --test backend/tests/ml.mongo.integration.js` with Docker for isolated MongoDB concurrency coverage.
 - **Regex safety filter limits:** Automated claim validation is defense-in-depth rather than a semantic guarantee, and negated disclaimer phrasing can occasionally trigger a conservative safety fallback.
