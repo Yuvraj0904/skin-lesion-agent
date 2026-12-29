@@ -1,16 +1,28 @@
-# DermaGuard AI — Skin Lesion Analysis and Risk Awareness System
+# DermaGuard AI
 
-A modular, security-first three-tier web application for educational skin lesion image organization, computational image-quality and visual-feature inspection, longitudinal photographic comparison, and safety-validated educational PDF report generation.
+**Skin lesion photo history and educational image analysis**  
+React · Express · MongoDB · FastAPI · OpenCV · LangGraph
+
+DermaGuard helps users organize photographs by date, check image quality and compare two photos of the same skin lesion. A user can review alignment limits and download an educational PDF from a saved record.
 
 > **Medical & Educational Disclaimer:** DermaGuard AI is strictly an educational and risk-awareness tool. It is **not** a medical device and does **not** diagnose skin cancer, classify lesions as benign or malignant, compute clinical ABCD scores, measure calibrated physical lesion size, or confirm biological change. Always consult a qualified healthcare professional or dermatologist for evaluation of any skin concern.
 
----
+[Try the synthetic demo](docs/DEMO_GUIDE.md) · [Explore the architecture](docs/ARCHITECTURE.md) · [Read the model card](docs/MODEL_CARD.md) · [Check project status](docs/PROJECT_STATUS.md)
 
 ## Current development status
 
-M3 fine-tuning is active. See the [release procedure](docs/FINAL_ACTIVATION.md) and [acceptance checklist](docs/FINAL_ACCEPTANCE.md). The application runs without an approved classifier. Uploads, quality checks, history, comparisons and stored-record PDFs remain available. Model status, inference, attribution and versioned storage are integrated. Real development evaluation, export review and trained-model validation remain pending. No performance claim is available.
+**Research in progress.** M3 fine-tuning is active. The application runs with the classifier disabled. The code includes model status, inference, attribution and versioned storage, but development evaluation, export review and trained-model validation are pending. There is no approved model or verified performance claim. See the [release procedure](docs/FINAL_ACTIVATION.md) and [acceptance checklist](docs/FINAL_ACCEPTANCE.md).
 
-For a first run, follow sections 5–7 with synthetic images. Keep the model digest empty. Use the [demo guide](docs/DEMO_GUIDE.md) to check the unavailable state.
+### First walkthrough
+
+Use a disposable account and two synthetic images. Follow sections 5–7 for setup and leave the model digest empty.
+
+| Step | What to try | What to check |
+| --- | --- | --- |
+| 1 · Upload | Add a photo to a named record. | Review image quality and the capture limitations. |
+| 2 · Compare | Add a second photo and confirm the pair. | Check alignment reliability before reviewing visual differences. |
+| 3 · Report | Open a saved record and request its educational PDF. | Confirm that the report describes the selected record and its limitations. |
+| 4 · Model status | Refresh status without an approved bundle. | The model should appear unavailable and the app should offer no prediction. |
 
 | Developer task | Guide |
 | --- | --- |
@@ -32,21 +44,19 @@ DermaGuard AI combines a React SPA, an authenticated Node.js/Express API, MongoD
 
 ## 2. System Architecture
 
-```text
-[ User Browser ]
-       │  HTTP (development) / HTTPS via TLS proxy (production deployment required)
-       ▼
-[ React + Vite Frontend ]  (edge_net, 127.0.0.1:5173 in dev)
-       │  /api/* (HTTP-only JWT cookie + CORS allowlist)
-       ▼
-[ Node.js + Express Backend ]  (edge_net, db_net, agent_net, 127.0.0.1:5000 in dev)
-       ├──► [ MongoDB 7 ]  (internal-only db_net, no host port)
-       ├──► [ Owner-Scoped Local Storage ]  (backend_storage volume)
-       └──► [ Python + FastAPI Agent Service ]  (private agent_net, no host port)
-                   ├──► OpenCV / NumPy image processing & comparison
-                   ├──► LangGraph + Google Gemini API (gemini-3.5-flash-lite)
-                   └──► ReportLab in-memory PDF generation
+```mermaid
+flowchart TD
+    A["Browser"] --> B["React and Vite"]
+    B -->|"Authenticated API requests"| C["Node.js and Express"]
+    C --> D["MongoDB 7"]
+    C --> E["Owner-scoped files"]
+    C --> F["Private FastAPI service"]
+    F --> G["OpenCV and NumPy"]
+    F --> H["LangGraph and Gemini"]
+    F --> I["ReportLab PDF generation"]
 ```
+
+In development, the frontend and backend bind to loopback ports `5173` and `5000` on `edge_net`. The backend verifies the HTTP-only JWT cookie, applies the CORS allowlist and controls access to `backend_storage`. MongoDB on `db_net` and FastAPI on `agent_net` have no published host ports. Production deployment requires HTTPS through a TLS proxy.
 
 ### Service Responsibilities & Boundaries
 - **Frontend (`frontend/`):** Presentation, protected routing, explicit same-lesion confirmation modal, safe educational summary rendering, and PDF download handling. Communicates exclusively with `backend/`.
