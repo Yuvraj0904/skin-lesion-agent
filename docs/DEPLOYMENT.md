@@ -34,4 +34,10 @@ Leave ML_METADATA_SHA256 empty and ML_GEMINI_EXPLANATIONS false until separately
 3. Restore to a separate empty environment with distinct storage and no external calls. Verify checksums, restore MongoDB including indexes, restore file ownership and permissions, and reconnect the matching application version. Leave inference disabled until the release is verified.
 4. Check counts, index uniqueness, authorized image hashes, comparison PNG availability, cross-user denial, saved version history and PDF generation. Record recovery time and data loss window. Switch traffic only after review and keep the prior environment available for rollback.
 
-A successful configuration check does not prove recoverability. No restore drill has been performed in this pass.
+## Synthetic recovery evidence · 2026-12-29
+
+Run `node --test backend/tests/recovery.mongo.integration.js` from the repository root with Docker and backend dependencies installed. The test uses two disposable MongoDB 7 containers with temporary database storage and dynamically assigned loopback ports. It checks that the target is empty, transfers a compressed mongodump archive and restores into the second container. It copies the original image directory through a separate backup directory. The test removes its own temporary files and stops both containers.
+
+MongoDB restored two documents with zero failures. The lesion, linked record, image references and index definitions matched the source. The application service returned the original PNG bytes for the owner, denied a different identity with 404 and rejected a deliberately corrupted restored copy. The first run exposed a difference in index listing order. Sorting by index name before comparing definitions resolved the false failure. The successful run took 5.69 seconds including setup and cleanup.
+
+The drill covered a quiescent synthetic database with two owner identifiers and one image. It exercised service-level access rather than login. Production encryption, credentials, concurrent writes, comparison artifacts, user accounts, full-volume recovery and recovery objectives remain unverified. The measured duration applies only to this fixture.
