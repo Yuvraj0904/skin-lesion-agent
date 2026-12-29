@@ -97,7 +97,7 @@ def validation_loss(logits, labels, weights, batch_size):
     return total / len(labels)
 
 
-def load_fold(root, variant, index, split):
+def load_fold(root, variant, index, split, *, loss_observer=None):
     train, val = split
     folder = Path(root) / variant / f"fold_{index}"
     config, metrics = [json.loads((folder / f"fold_{k}.json").read_text(encoding="utf8"))
@@ -128,6 +128,8 @@ def load_fold(root, variant, index, split):
     logits = read_oof(oof, val)
     labels = [r["label"] for r in val]
     loss = validation_loss(logits, labels, weights, cfg.batch_size)
+    if loss_observer is not None:
+        loss_observer(loss, metrics["best_val_loss"], checkpoint["val_loss"])
     require(all(math.isclose(loss, value, rel_tol=1e-5, abs_tol=2e-6)
                 for value in (metrics["best_val_loss"], checkpoint["val_loss"])), "OOF loss mismatch")
     actual = data.compute_classification_metrics(labels, logits.argmax(1))

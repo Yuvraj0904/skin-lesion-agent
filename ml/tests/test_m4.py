@@ -134,7 +134,15 @@ def test_full_synthetic_evaluation(tmp_path, monkeypatch):
     np.savez_compressed(folder / "val_oof_logits.npz", **changed)
     with pytest.raises(ValueError, match="loss mismatch"):
         a.load_fold(tmp_path, variant, i, folds[i])
+    from ml import release_checks
+    assert release_checks.review_candidate(report) == a.VARIANTS[0]
+    with pytest.raises(ValueError, match="selection"):
+        release_checks.review_candidate(dict(report, candidate=a.VARIANTS[1]))
+    monkeypatch.setattr(release_checks, "development", lambda: folds)
+    with pytest.raises(ValueError, match="Failed folds"):
+        release_checks.audit(tmp_path)
     np.savez_compressed(folder / "val_oof_logits.npz", **arrays(val))
+    release_checks.audit(tmp_path)
     for key, bad in [("class_names", names[::-1]), ("fold", 1), ("manifest_sha256", ""),
                      ("config_fingerprint", "other"), ("epoch", 1)]:
         torch.save({**checkpoint, key: bad}, folder / "best_checkpoint.pt")

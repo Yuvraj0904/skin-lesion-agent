@@ -46,6 +46,12 @@ def export_member(model, path, probes):
     torch.onnx.export(graph, (probes[0],), str(path), input_names=["image"], output_names=["logits", "cam"],
                       opset_version=18, dynamo=True, external_data=False)
     ort = runtime.session(path.read_bytes())
+    return verify_member(model, ort, probes)
+
+
+def verify_member(model, ort, probes):
+    """Apply identical export checks to an existing session and additional inputs."""
+    graph = AttributionGraph(model.cpu().eval()).eval()
     errors = []
     with torch.inference_mode():
         for x in probes:
