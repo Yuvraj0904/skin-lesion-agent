@@ -2,6 +2,8 @@
 
 **A private skin photo journal and educational image analysis prototype.**
 
+React · Express · MongoDB · FastAPI · OpenCV · LangGraph · ONNX Runtime
+
 DermaGuard lets a user keep dated photographs, assess image quality, compare follow-ups and download a concise report. The optional **dg-v1** research model produces six uncalibrated scores and a model attention map.
 
 > AI-assisted assessment. Not a confirmed medical diagnosis.
@@ -12,7 +14,7 @@ DermaGuard lets a user keep dated photographs, assess image quality, compare fol
 
 ## First walkthrough
 
-Use a disposable account and synthetic photographs. The application starts with inference disabled unless you use the pinned activation script.
+Use a disposable account and synthetic photographs. The application starts with inference disabled unless you use the pinned activation script. To check the fallback, open a new record with the model unavailable and confirm that it shows no scores or attention map.
 
 1. Sign in and choose **New assessment**. Add a name, a photograph and an optional note. Review the focus and lighting feedback.
 2. Open the saved assessment. With dg-v1 loaded, select **Run assessment**. Inspect the six scores and adjust the attention map opacity. Without a model, you can still use the journal and download reports.
@@ -93,7 +95,7 @@ The script checks the archive, eight checksums, evaluation linkage, five model c
 
 ## Testing
 
-Run from the repository root. The suites use synthetic fixtures. The live Gemini smoke test is opt-in.
+Run from the repository root. The suites use synthetic fixtures. The live Gemini smoke test is opt-in. Prepare the ML environment above for the ML suite even if you skip activation.
 
 ```powershell
 npm.cmd --prefix frontend ci
@@ -106,6 +108,7 @@ Push-Location agent-service
 .\.venv\Scripts\python.exe -m pytest -q
 Pop-Location
 npm.cmd --prefix backend test
+node --test backend/tests/ml.mongo.integration.js
 .\.venv-ml\Scripts\python.exe -m pytest -q ml/tests
 ```
 
