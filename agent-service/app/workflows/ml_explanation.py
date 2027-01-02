@@ -4,6 +4,7 @@ import json
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
+from langchain_core.tools import tool
 from app.agents.orchestrator import create_gemini_chat_model
 from app.schemas.ml import Scores
 
@@ -16,10 +17,16 @@ class State(TypedDict, total=False):
     explanation: str | None
 
 
-def evidence(state):
-    result = state["result"]
+@tool
+def verified_model_scores(result: Scores) -> dict:
+    """Extract the verified score vector without image or record identifiers."""
     return {"values": (result.calibrated or result.raw).model_dump(),
             "basis": "calibrated" if result.calibrated else "raw"}
+
+
+def evidence(state):
+    # Only the server supplies this input. The external planner cannot invoke the tool.
+    return verified_model_scores.invoke({"result": state["result"]})
 
 
 def render(state):

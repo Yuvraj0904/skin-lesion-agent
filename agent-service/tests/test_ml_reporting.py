@@ -55,11 +55,20 @@ def test_grounded_graph(monkeypatch):
     assert asyncio.run(ml_explanation.explain(tied, settings)) is None
 
 
+def test_verified_score_tool_excludes_identity():
+    result = scores()
+    output = ml_explanation.verified_model_scores.invoke({"result": result})
+    assert output == {"basis": "raw", "values": result.raw.model_dump()}
+    with pytest.raises(ValidationError):
+        ml_explanation.verified_model_scores.invoke({"result": {**result.model_dump(), "raw": {"ACK": 1}}})
+
+
 def test_pdf_verified_only():
     result = scores().model_dump()
     report = PdfReportRequest(**_sample_payload(ml_prediction=result))
     text = _extract_pdf_text(generate_pdf_report_bytes(report))
-    assert "fixture-v1" in text and "50.00%" in text and "MEL" in text
+    assert "fixture-v1" not in text and "50.0%" in text and "Melanoma" in text
+    assert "Raw, uncalibrated" in text
     with pytest.raises(ValidationError):
         PdfReportRequest(**_sample_payload(ml_prediction=result, image_sha256="c"*64))
     with pytest.raises(ValidationError):
