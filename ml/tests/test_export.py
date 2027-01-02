@@ -77,3 +77,17 @@ def test_checkpoint_cam_onnx_runtime(tmp_path):
     path.write_bytes(b"broken")
     with pytest.raises(ValueError):
         runtime.Predictor(tmp_path, data.sha256_file(file))
+
+
+def test_tied_attribution_is_withheld():
+    class Member:
+        def run(self, outputs, feeds):
+            return [np.zeros((1,6), np.float32), np.ones((1,6,7,7), np.float32)]
+
+    predictor = runtime.Predictor.__new__(runtime.Predictor)
+    predictor.models = [Member() for _ in range(5)]
+    predictor.version = "fixture"
+    predictor.temperature = None
+    buf = io.BytesIO()
+    Image.new("RGB", (40,50)).save(buf,format="PNG")
+    assert predictor.predict(buf.getvalue())["heatmap"] is None

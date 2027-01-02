@@ -107,6 +107,10 @@ class Predictor:
             if len(result) == 2:
                 maps.append(result[1][0])
         z = np.mean(logits, axis=0, dtype=float)
-        layer = overlay(raw, np.mean(maps, axis=0, dtype=float)[z.argmax()]) if len(maps) == 5 else None
+        # A tied maximum has no unique target for a class-specific explanation.
+        target = int(z.argmax())
+        layer = None
+        if len(maps) == 5 and np.count_nonzero(z == z[target]) == 1:
+            layer = overlay(raw, np.mean(maps, axis=0, dtype=float)[target])
         return dict(version=self.version, raw=probabilities(z), heatmap=layer,
                     calibrated=probabilities(z / self.temperature) if self.temperature else None)

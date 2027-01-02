@@ -74,8 +74,10 @@ def bootstrap(y, logp, patients, repeats, seed=42):
             for k, v in values.items()}
 
 
-def evaluate(root, repeats=2000):
+def evaluate(root, repeats=2000, *, evidence=None):
     require(repeats > 0, "Positive bootstrap count required")
+    if evidence is not None:
+        evidence.validate()
     folds = development()
     records = [r for _, val in folds for r in val]
     y = np.array([r["label"] for r in records])
@@ -86,6 +88,12 @@ def evaluate(root, repeats=2000):
                   fold_sizes=[len(val) for _, val in folds],
                   bootstrap_repeats=repeats, seed=42, limitations=WARNING,
                   manifests=data.EXPECTED_MANIFEST_SHA256, artifacts={})
+
+    if evidence is not None:
+        from ml.evidence import SCHEMA
+        report["integrity"] = dict(schema=SCHEMA, transcript_sha256=evidence.approved_sha256,
+                                   folds={}, historical_runtime_verified=False,
+                                   comparison_loss="unweighted pooled OOF NLL")
 
     def assess(name, logp):
         result = scores(y, logp, detailed=True)
@@ -102,12 +110,14 @@ def evaluate(root, repeats=2000):
         baseline.append(np.log(p))
     assess("majority", np.concatenate(baseline))
     for variant in VARIANTS:
-        blocks, hashes = [], []
+        blocks, hashes, audit = [], [], []
         for i, split in enumerate(folds):
-            _, logits, digest = load_fold(root, variant, i, split)
+            _, logits, digest = load_fold(root, variant, i, split, evidence=evidence, audit=audit)
             blocks.append(logits)
             hashes.append(digest)
         report["artifacts"][variant] = hashes
+        if evidence is not None:
+            report["integrity"]["folds"][variant] = audit
         z = np.concatenate(blocks).astype(float)
         assess(variant, log_softmax(z, axis=1))
         t = temperature(z, y)
@@ -115,6 +125,9 @@ def evaluate(root, repeats=2000):
         models[variant + "_scaled"]["temperature"] = t
     report["candidate"] = max(VARIANTS, key=lambda v: (models[v]["macro_f1"],
                               models[v]["balanced_accuracy"], -models[v]["nll"]))
+    if evidence is not None:
+        from ml.release_checks import review_candidate
+        review_candidate(report)
     return report
 
 
@@ -151,6 +164,13 @@ def write_report(report, out):
             for label, row in s["per_class"].items():
                 writer.writerow([name, label, *row.values()])
             (out / f"{name}.svg").write_text(matrix_svg(name, s["confusion_matrix"]), encoding="utf8")
+    if "integrity" in report:
+        lines.extend(["", "## Loss provenance", "",
+                      "Historical CUDA losses and reconstructed weighted OOF losses are separate.",
+                      "Ranking uses unweighted pooled OOF NLL. See evaluation.json for all fold evidence.",
+                      "The T4 replay reproduced the saved outputs. Historical runtime identity is unknown.",
+                      "Class imbalance, limited phototype coverage and single-region recruitment constrain inference.",
+                      "No clinical interpretation or calibration transfer is established.", ""])
     lines.extend(["", "Majority uses a hard vote with a 1e-15 probability floor. "
                   "See evaluation.json for patient bootstrap intervals and classes.csv for class support.", ""])
     for name in report["models"]:

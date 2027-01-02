@@ -120,7 +120,7 @@ def evaluate_snapshot(source, local=LOCAL):
     print("Checking Drive SHA-256 inventory ...")
     hashes = inventory(source)
     code = {n: sha256_file(Path(__file__).with_name(n + ".py"))
-            for n in ("workflow", "evaluate", "artifacts", "train_efficientnet", "data_loading")}
+            for n in ("workflow", "evaluate", "artifacts", "evidence", "train_efficientnet", "data_loading")}
     local.mkdir(parents=True, exist_ok=True)
     latest = local / "latest.json"
     if latest.exists():

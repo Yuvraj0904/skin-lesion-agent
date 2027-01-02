@@ -11,9 +11,9 @@ import numpy as np
 import torch
 
 from ml import data_loading as data
+from ml.evidence import Evidence, VARIANTS, close
 from ml.train_efficientnet import AUGMENTATION_VERSION, TrainingConfig, build_efficientnet_b0
 
-VARIANTS = ("efficientnet_b0_frozen", "efficientnet_b0_finetuned")
 REPORTS = Path(__file__).parent / "reports"
 
 
@@ -97,9 +97,12 @@ def validation_loss(logits, labels, weights, batch_size):
     return total / len(labels)
 
 
-def load_fold(root, variant, index, split, *, loss_observer=None):
+def load_fold(root, variant, index, split, *, loss_observer=None, evidence: Evidence | None = None, audit=None):
     train, val = split
     folder = Path(root) / variant / f"fold_{index}"
+    if evidence is not None:
+        require(type(evidence) is Evidence, "Expected pinned T4 evidence")
+        pinned = evidence.verify_files(folder, variant, index)
     config, metrics = [json.loads((folder / f"fold_{k}.json").read_text(encoding="utf8"))
                        for k in ("config", "metrics")]
     cfg = TrainingConfig(model_variant=variant, stage2_epochs=0 if variant == VARIANTS[0] else 24)
@@ -130,10 +133,22 @@ def load_fold(root, variant, index, split, *, loss_observer=None):
     loss = validation_loss(logits, labels, weights, cfg.batch_size)
     if loss_observer is not None:
         loss_observer(loss, metrics["best_val_loss"], checkpoint["val_loss"])
-    require(all(math.isclose(loss, value, rel_tol=1e-5, abs_tol=2e-6)
-                for value in (metrics["best_val_loss"], checkpoint["val_loss"])), "OOF loss mismatch")
+    historical = (checkpoint["val_loss"], metrics["best_val_loss"])
+    if evidence is None:
+        require(all(close(loss, value) for value in historical), "OOF loss mismatch")
+    else:
+        require(np.array_equal(logits, logits.astype(np.float16)), "Logits precision mismatch")
+        x, y = torch.from_numpy(logits), torch.tensor(labels, dtype=torch.long)
+        criterion = torch.nn.CrossEntropyLoss(weight=torch.tensor(weights, dtype=torch.float32))
+        cpu = sum(criterion(b, t).item() * len(t)
+                  for b, t in zip(x.split(cfg.batch_size), y.split(cfg.batch_size))) / len(y)
+        record = evidence.bind(pinned, variant, index, fingerprint, *historical, loss, cpu)
     actual = data.compute_classification_metrics(labels, logits.argmax(1))
     require(actual == metrics["best_val_metrics"] == checkpoint["val_metrics"], "OOF metrics mismatch")
     hashes = {p.name: data.sha256_file(p) for p in (path, oof, folder / "fold_metrics.json",
                                                     folder / "fold_config.json")}
+    if evidence is not None:
+        require(all(record["hashes"][k] == v for k,v in hashes.items()), "Artifact changed during load")
+        if audit is not None:
+            audit.append(record)
     return load_model(checkpoint, cfg.dropout), logits, hashes
