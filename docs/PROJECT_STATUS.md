@@ -1,6 +1,6 @@
 # DermaGuard AI continuity
 
-Research and education only. Baseline `main` at `2cef54c77ac659f4b9ab345454bfdd6dd4b37529`. The original ML tree was untracked at handoff. A baseline clone alone lacks the ML code and manifests.
+Research and education only. Baseline `main` at `2cef54c77ac659f4b9ab345454bfdd6dd4b37529`. The original ML tree was untracked at handoff. The release includes the ML source. Private manifests remain local.
 
 ## Application
 
@@ -30,7 +30,7 @@ npm.cmd --prefix backend test
 
 Leave the opt-in live Gemini test disabled. The ML environment is isolated from the agent. See the root README for the existing application startup commands.
 
-## Automated Drive workflow (preferred)
+## Historical Drive workflow
 
 Install or start Google Drive for desktop, sign in to the account with My Drive/DermaGuard and enable streaming or mirroring. Confirm that `skin-lesion-agent/ml` and `training artifacts` are visible under the same DermaGuard folder. The PowerShell process uses that mounted filesystem independently of the chat connector. No API key or OAuth file is required.
 
@@ -78,9 +78,9 @@ After candidate review only, run the following against the locally reviewed repo
 
 Export verifies the selected source hashes and writes five fixed-shape CPU ONNX graphs plus versioned metadata. Parity probes compare logits at rtol 1e-4 and atol 1e-5. Repeat parity on approved representative development inputs before release. Grad-CAM in `ml.export.grad_cam` uses each model's last convolutional feature block. It visualizes model attribution in letterboxed coordinates and has no clinically validated localization meaning.
 
-## Prediction integration
+## Prediction integration and inactive defaults
 
-The application starts with inference disabled. An approved deployment requires a separate decision after M4 review. Existing image upload, comparison, Guided Analysis and educational reports remain independent of the model.
+The default Compose configuration starts with inference disabled. For the approved local model, use the pinned startup script. An approved deployment requires a separate decision after M4 review. Existing image upload, comparison, Guided Analysis and educational reports remain independent of the model.
 
 - Authenticated Express routes are `GET /api/lesions/ml/status` and `POST /api/lesions/:lesionId/records/:recordId/predict`. Send an empty request body. Express loads the owner's photograph, verifies its SHA-256 and uses internal-token FastAPI routes `GET /api/v1/ml/status` and multipart `POST /api/v1/ml/predict`. Missing artifacts yield unavailable status and HTTP 503 on prediction.
 - MongoDB stores `mlPredictions` on each lesion record. A conditional append deduplicates concurrent writes by artifact SHA-256. Earlier versions stay accessible. Image and bundle digests, version, timestamp, raw and optional calibrated scores, optional transparent overlay and optional explanation travel together. Old records need no migration. Monitor document size if many versions accumulate.
@@ -94,7 +94,7 @@ Build from the project root with `docker compose build agent-service`. The allow
 
 Regression checks include the standard suites above plus `npm.cmd --prefix frontend run build`, `docker compose config --quiet` and `node --test backend/tests/ml.mongo.integration.js` (requires Docker and launches an ephemeral MongoDB 7 instance). CPU fixtures verify Grad-CAM equivalence, ONNX parity and output shape. The offline image smoke test verified model-unavailable handling.
 
-## Live Compose QA · 2026-12-28
+## Historical Compose QA · 2026-12-28
 
 Started the stack with `docker compose up -d --build --wait`. The React app served at http://localhost:5173, Express health at http://localhost:5000/api/health showed MongoDB connected and the private FastAPI agent passed its health check. Chrome QA used generated circular test images and separate local accounts. No clinical data or training images were used.
 
@@ -102,7 +102,7 @@ Started the stack with `docker compose up -d --build --wait`. The React app serv
 - Verified OpenCV quality and feature processing and persistence of the comparison. The low-texture pair produced fair quality, uneven illumination and unreliable alignment. The app withheld unavailable visualizations. A second authenticated owner received 404 for lesion details, image, prediction and PDF. The denial page exposed no other owner's record.
 - Live Guided Analysis used Gemini and LangGraph, executed seven tools and completed with warnings. A three-page PDF downloaded in Chrome (9,480 bytes), contained the QA record and omitted model scores. The record-only endpoint also returned a PDF. Status showed no approved model and a valid prediction request returned 503 MODEL_UNAVAILABLE.
 - Fixed a PDF 404 caused by forwarding an ephemeral comparison ID. Express now resolves the saved comparison for the authorized pair. PDF safety rejection remains enforced. Blob errors retain their code and the user can explicitly request a separate stored-record summary. This rejection branch was tested with a mocked error after an earlier live 422. The final live guided report passed safety validation.
-- Fixed clipped mobile confirmation controls, dialog focus containment and restoration, comparison history overflow, low-contrast labels, missing icon and stale Vite bind-mount updates. Checked all routes including 404 at 1366, 360 and 320 CSS pixels and ran desktop axe WCAG A/AA scans. No violations reported in the final scanned states. Dark theme only. Signed-out session probes return expected 401s. Rapid repeated QA reached 429 with a readable retry message. Limits were unchanged.
+- Fixed clipped mobile confirmation controls, dialog focus containment and restoration, comparison history overflow, low-contrast labels, missing icon and stale Vite bind-mount updates. Checked all routes including 404 at 1366, 360 and 320 CSS pixels and ran desktop axe WCAG A/AA scans. No violations reported in the final scanned states. The pre-redesign build used a dark theme. Signed-out session probes return expected 401s. Rapid repeated QA reached 429 with a readable retry message. Limits were unchanged.
 - Tests passed on 45 frontend, 145 backend and 126 agent cases. The separately gated live Gemini pytest was skipped. The Vite production build and Compose builds passed. Screenshots, synthetic fixtures and the sample PDF remain local under ignored `artifacts/qa/`. QA accounts and synthetic records remain in the local development database.
 
 M3 is paused per developer report. Leave training, monitoring, checkpoints and approved manifests alone. Real M4 evaluation, trained-model probabilities, calibration, attribution overlays, model-grounded Gemini, versioned model history and PDFs with genuine predictions still require reviewed artifacts. Verify on approved development inputs before release. No frozen-test authorization.
@@ -120,3 +120,29 @@ Passed 41 ML, 146 backend, 47 frontend, 127 agent and one isolated MongoDB test.
 Fine-tuning is active per developer report. The local history-only restart guard and release checks passed affected CPU regressions. The actual Fold 2 restart cause remains unresolved. See [recovery investigation](CHECKPOINT_RECOVERY.md) and [release procedure](FINAL_ACTIVATION.md).
 
 The isolated synthetic restore passed for two documents, indexes, one original image, owner access, cross-owner denial and corruption detection. See [recovery evidence](DEPLOYMENT.md#synthetic-recovery-evidence--2026-12-29). Production recovery and trained-model validation remain pending. The [acceptance checklist](FINAL_ACCEPTANCE.md) tracks remaining evidence.
+
+## M4 evidence review
+
+The developer reports ten completed runs and exact T4 replay of 3,858 development predictions, with five cross-precision loss discrepancies. Historical runtime identity and the arithmetic mechanism remain unresolved. The complete original transcript and source snapshot are required for independent verification. Use the [controlled release procedure](FINAL_ACTIVATION.md) and the [single Colab notebook](../ml/notebooks/m4_development.ipynb). The original five-phase checklist remains in force. Real evaluation, candidate selection, export and activation remain pending. No frozen evaluation is authorized.
+
+## Historical checkpoint — dg-v1 independent evaluation preparation
+
+All eight archive checksums matched. The five signed-map ONNX members loaded in CPU Runtime 1.32.0. The release record links the approved development digest and reports 150 parity comparisons, 150 signed-gradient checks and maximum absolute logit error 1.4781951904296875e-05. The original development metric table is unavailable locally.
+
+An isolated FastAPI container, disposable MongoDB, Express, React and Chrome verified two synthetic uploads, prediction persistence, owner restrictions, comparison, opacity and PDF delivery. Direct inference and HTTP scores were identical. Decoded overlay pixels matched. A simulated Gemini planner exercised the real LangGraph score path. The normal deployment remains inactive. The [locked notebook](../ml/notebooks/dg_v1_frozen_evaluation.ipynb) awaits explicit authorization. No frozen images were accessed.
+
+## Historical checkpoint — independent evaluation reviewed
+
+The three supplied archives passed linkage checks. The full T4 transcript passed the pinned evidence gate. The original development and independent matrices reproduce the reported classification scores. See [results](RESULTS.md) for the estimates, intervals, limitations and runtime. No frozen inference was repeated. The normal application remains inactive pending explicit approval.
+
+The isolated model test verified genuine ONNX scores and decoded CAM pixels, versioned MongoDB history, authorization, comparison and PDF output. A separately exercised live Gemini call used only the verified vector from a synthetic input. The returned ranking passed the restricted graph. Normal score explanations remain off. The [local script](DEPLOYMENT.md#local-dg-v1-activation) passed verification-only mode. See [acceptance](FINAL_ACCEPTANCE.md) for remaining decisions.
+
+## Current local status — dg-v1 activated
+
+The botanical journal replaces the earlier dark interface. Its patient PDFs use one A4 page for an assessment and two for a comparison. They include verified photographs and eligible attention maps. Model identifiers stay in the journal. Truncated notes point to the full entry. See the [demo](DEMO_SCRIPT.md) and [independent results](RESULTS.md).
+
+The owner authorized local research activation. The normal stack passed deployment checks. The pinned dg-v1 bundle is mounted read-only. MongoDB is connected and the optional score explanation flag is off. Chrome exercised two synthetic images, six raw scores, attribution, saved history, comparison and PDF generation. The guided analysis returned HTTP 200 with seven tools and warnings. Four cross-owner requests returned 404. The direct ONNX result matched the saved scores and decoded overlay pixels.
+
+Rollback disabled inference and returned MODEL_UNAVAILABLE while preserving saved scores. Reactivation restored the same version and digest. The active browser rehearsal lasted eight minutes, excluding rollback. The local account and synthetic history created during this run remain in the development database. The [acceptance checklist](FINAL_ACCEPTANCE.md) distinguishes local checks from formal approvals and production recovery.
+
+The separate unavailable-model rehearsal also lasted eight minutes. The fallback PDF omitted model scores. Ten diagrams rendered successfully. Both rehearsals used scripted timing, without narration.

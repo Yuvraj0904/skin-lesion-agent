@@ -80,11 +80,19 @@ wandb/
 *.jpg
 *.jpeg
 *.webp
+!/frontend/public/skin-journal.webp
 *.bmp
 *.tif
 *.tiff
 *.dcm
 *.png
+*.pdf
+*.bak
+*.sqlite*
+*.dump
+backups/
+!/docs/screenshots/overview.png
+!/docs/screenshots/assessment.png
 # Keep row-level manifests, image identifiers and forensic reports local.
 /ml/reports/*
 metadata.csv

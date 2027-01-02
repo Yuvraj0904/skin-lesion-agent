@@ -10,9 +10,9 @@ PAD-UFES-20 offers smartphone photographs and patient grouping [2]. EfficientNet
 
 ## Data and experiment
 
-The original 2,298 images include 26 quarantined conflicts and three redundant copies removed logically. Approved manifests preserve assignments. Patient grouping prevents a person appearing across development folds or across the outer split. Composite patient and lesion identifiers and duplicate hashes provide further leakage checks. The 1,929 development images represent 1,165 patients. MEL has 45 images from 31 patients. Single-region acquisition, limited darker phototype support and unequal biopsy coverage restrict generalization. The model uses images only.
+The original 2,298 images include 26 quarantined conflicts and three redundant copies removed logically. Approved manifests preserve assignments. Patient grouping prevents a person appearing across development folds or across the outer split. Composite patient and lesion identifiers and duplicate hashes provide further leakage checks. The 1,929 development images represent 1,165 patients. MEL has 45 images from 31 patients and SCC has 157 images from 110 patients. SCC performance needs specific review because aggregate scores can conceal class-level errors. SCC development OOF F1 was 29.8851% and recall was 33.1210%. Single-region acquisition, limited darker phototype support and unequal biopsy coverage restrict generalization. The model uses images only.
 
-EXIF orientation, RGB conversion, centered 224-pixel letterboxing and ImageNet normalization precede EfficientNet-B0. The head learns six labels using weighted cross-entropy. Both variants begin with six frozen-backbone epochs. Fine-tuning adds up to 24 epochs. Compare held-out logits from each fold by pooled macro-F1, balanced accuracy and NLL. Examine class support, confusion matrices and patient bootstrap intervals. The majority baseline provides a minimum comparison. **PENDING** — all measured results and candidate selection.
+EXIF orientation, RGB conversion, centered 224-pixel letterboxing and ImageNet normalization precede EfficientNet-B0. The head learns six labels using weighted cross-entropy. Both variants begin with six frozen-backbone epochs. Fine-tuning adds up to 24 epochs. Compare held-out logits from each fold by pooled macro-F1, balanced accuracy and NLL. Examine class support, confusion matrices and patient bootstrap intervals. The majority baseline provides a minimum comparison. The approved release identifies dg-v1, the fine-tuned five-member ensemble. Its development record reports 150 parity and 150 signed-gradient checks across 30 photographs, with maximum absolute logit error 1.4781951904296875e-05. These are implementation checks. The fine-tuned variant achieved 66.3892% macro F1 against 53.4483% for the frozen backbone and 8.9588% for majority. The [results appendix](../RESULTS.md) includes both confusion matrices, all class metrics and patient intervals.
 
 ## System architecture
 
@@ -42,6 +42,10 @@ erDiagram
 ```
 
 A prediction belongs to an image hash and model artifact. Comparisons require explicit same-lesion confirmation. OpenCV aligns features with ORB and RANSAC and reports unreliable registration. Score comparison requires matching version, digest and score basis. Photographic variation cannot establish biological progression.
+
+## Independent evaluation
+
+The locked model averages five logits vectors before softmax. Scores remain uncalibrated. The completed independent evaluation used 340 images from 206 patients. Accuracy was 72.9412% (95% CI 67.9409–78.0912%) and macro F1 was 66.4352% (55.6046–73.7857%). SCC recall was 8/27 and MEL recall was 4/7. The 15-bin ECE was 0.084858. Mean CPU latency was 216.6618 ms with a p95 of 413.5751 ms. The isolated synthetic-image integration test verified six displayed scores, an aligned overlay, persistent version history and PDF output. These checks provide no clinical validation.
 
 ## Attribution
 

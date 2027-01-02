@@ -13,10 +13,30 @@ flowchart LR
   Agent --> Graph[LangGraph]
   Graph -->|Optional external calls| Gemini[Gemini]
   Agent --> ORT[ONNX Runtime CPU]
-  Bundle[Read-only approved bundle] --> ORT
+  Bundle[Read-only dg-v1 bundle] --> Pin{Approved digest and member hashes}
+  Pin -->|Verified| ORT
+  Pin -->|Missing or rejected| Offline[No new inference]
+  ORT --> Scores[Mean logits and raw scores]
+  Scores -->|Optional| Graph
 ```
 
 Express owns the session, record lookup and storage keys. FastAPI receives request-scoped data. It has no database credentials or direct history access. Keep it off public networks. The [API reference](API_REFERENCE.md) lists the internal routes that rely on network isolation.
+
+## Independent evaluation boundary
+
+```mermaid
+flowchart LR
+  A[Explicit frozen-test authorization] --> B[Verify locked dg-v1 and private manifests]
+  B --> C[Check patient separation]
+  C --> D[Five CPU members and mean logits]
+  D --> E[Aggregate held-out results]
+  E --> F[Reviewed results and limitations]
+  F --> G[Authorized local activation]
+  G --> H[Rollback preserves history]
+  H --> I[Restore pinned bundle]
+```
+
+The notebook has no training, selection or deployment path. The local application uses a separately approved model pin. Rollback clears the pin while preserving historical results.
 
 ## Authentication
 

@@ -2,7 +2,7 @@
 
 ## Abstract
 
-We describe an educational application and a development study comparing frozen and fine-tuned EfficientNet-B0. The protocol separates patients, evaluates held-out predictions and checks whether generated explanations preserve the numeric evidence. Results are **PENDING**.
+We describe an educational application and a development study comparing frozen and fine-tuned EfficientNet-B0. The protocol separates patients, evaluates held-out predictions and checks whether generated explanations preserve the numeric evidence. The approved release identifies a fine-tuned ensemble. The independent ensemble reached 72.9412% accuracy and 66.4352% macro F1. SCC recall was 29.6296% and MEL recall was 57.1429% on a small sample.
 
 ## Introduction
 
@@ -26,14 +26,16 @@ The backend binds scores to the owner, photograph digest and model version. A se
 
 | Evidence | Status |
 | --- | --- |
-| Majority and both variants, pooled metrics and intervals | PENDING |
-| Per-class errors, calibration and candidate selection | PENDING |
-| Trained ONNX parity, attribution and live integration | PENDING |
+| Development model selection | Fine-tuned EfficientNet-B0, dg-v1, five members |
+| Development parity and attribution | Release record reports 150 comparisons and 150 signed-gradient checks across 30 photographs. Maximum absolute logit error 1.4781951904296875e-05 |
+| Development class metrics and intervals | Fine-tuned OOF macro F1 66.3892%, frozen backbone 53.4483%, majority 8.9588% |
+| Isolated integration | Two synthetic photographs exercised trained ONNX inference, history, overlay and PDF delivery |
+| Independent held-out ensemble performance | 340 images, 206 patients. Accuracy 72.9412%, macro F1 66.4352%, balanced accuracy 66.9876% |
 
-Synthetic regression tests provide implementation evidence only. We will report the complete development results and failed checks alongside the selected candidate.
+The [results appendix](../RESULTS.md) gives the class tables, confusion matrices and intervals. Independent accuracy had a patient-cluster 95% interval of 67.9409–78.0912%. Macro F1 ranged from 55.6046% to 73.7857%. Raw scores had NLL 0.774794, Brier score 0.395745 and ECE 0.084858. CPU inference averaged 216.6618 ms. The two partitions used different inference procedures.
 
 ## Discussion
 
-Repeated use of validation data for epoch and variant selection may inflate estimates. Small MEL support, limited phototype diversity and single-region recruitment constrain transfer. Registration artifacts can resemble visual change. A heatmap alone cannot establish localization. Future work should investigate independent calibration, external cohorts, attribution stability and user understanding. The study makes no clinical efficacy claim.
+Repeated use of validation data for epoch and variant selection may inflate estimates. Only eight of 27 SCC images were classified correctly. Of seven MEL images, four were classified correctly. The MEL recall interval spanned 0–100%. SCC has 157 development images from 110 patients. Small MEL support (45 images from 31 patients), limited phototype diversity and single-region recruitment constrain transfer. Registration artifacts can resemble visual change. A heatmap alone cannot establish localization. Future work should investigate independent calibration, external cohorts, attribution stability and user understanding. The study makes no clinical efficacy claim.
 
 [References](REFERENCES.md)

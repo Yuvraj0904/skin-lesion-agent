@@ -26,4 +26,8 @@
 
 **What happens offline?** New predictions return an unavailable response. Saved scores, history and stored-record PDFs remain accessible.
 
-**What evidence remains?** Genuine evaluation, parity, attribution, activation and recovery verification are PENDING. See the [acceptance checklist](../FINAL_ACCEPTANCE.md).
+**What evidence remains?** Independent held-out evaluation is complete. Activation approval and production recovery verification remain pending. The release records 150 parity and 150 attribution checks across 30 images. See the [acceptance checklist](../FINAL_ACCEPTANCE.md).
+
+**Why report SCC separately?** Aggregate performance can obscure class-specific errors. SCC has 157 development images from 110 patients. Development recall was 33.1210%. Independent recall was 29.6296%, with nine SCC images classified as ACK and seven as BCC. MEL has only 45 development images from 31 patients. The independent test had seven images from five patients, with a 0–100% recall interval.
+
+**What do the parity results show?** The reported comparison checks whether the exported models reproduce PyTorch outputs. It cannot estimate clinical accuracy. The raw ensemble scores have no validated calibration transfer.

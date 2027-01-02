@@ -1,6 +1,33 @@
 # Controlled release procedure
 
+## Current gate — local dg-v1 activation
+
+The independent evaluation is complete. The frozen partition is closed. The [results](RESULTS.md) and [model card](MODEL_CARD.md) document the limitations. Review SCC and MEL errors before any demonstration. The authorized local activation procedure is the [local startup and rollback guide](DEPLOYMENT.md#local-dg-v1-activation). The script defaults to verification only. The owner explicitly authorized dg-v1 for local research use. The authorization excludes production deployment. The original archive and inactive staging directory remain intact.
+
+## Historical development procedure
+
+The following sections preserve the development and recovery record. Do not repeat the frozen test, diagnostics, selection or export for dg-v1.
+
 Run from the repository root in PowerShell after training finishes. Every step requires a successful preceding check. Use a trusted, quiescent local snapshot acquired through an authorized transfer. No desktop sync is required. Keep private manifests under ml/reports. Use fresh, ignored output directories. Record the Git revision, package versions, snapshot inventory and reviewer decisions separately.
+
+## M4 completion for the reported T4 run
+
+Use the self-contained [Colab notebook](../ml/notebooks/m4_development.ipynb). The strict PowerShell path below remains available for runs whose losses agree directly. It will stop on these five discrepancies. Preserve the original diagnostic source snapshot before any source synchronization.
+
+1. Obtain the full original output of the T4 diagnostic. Save only its JSON event lines in order, from runtime through summary, to `DermaGuard/training artifacts/m4_t4.jsonl`. It must contain 25 records, including ten preflight records and ten fold records. Preserve exact bytes and record a SHA-256 from the reviewed original independently of the Drive copy. Do not reconstruct missing events from a narrative.
+2. Review the original Colab run, source and custody. The notebook is configured with the operator-supplied SHA-256. Verify it against the original file. The historical diagnostic sources from Git 7f4ea69 are embedded as data and checked against the transcript. SOURCE identifies the Drive project. Point MANIFESTS to the three private manifests if stored separately. The notebook supplies its own reviewed implementation, uses a read-only mount and requires a fresh runtime. It does not install packages. Ensure the listed dependencies are already available.
+3. Run all cells with the approval field empty. The notebook publishes a local evaluation directory atomically and downloads an archive. Keep its report, original transcript and checksums private. Review all class metrics, patient intervals, raw and scaled results, majority comparison, and ranking agreement. A failed gate stops the run.
+4. After explicit approval of the exact evaluation SHA-256, paste that digest into APPROVED_EVALUATION_SHA256 in the last cell and rerun it in the same session. The notebook checks source hashes again and publishes only a fully verified bundle. Keep the model external and inactive. Any deployment needs a separate decision. If the runtime expires, preserve the downloaded archive and restore its files to the original local evaluation directory before resuming. Never replace an existing release.
+
+### Evidence and numerical policy
+
+The versioned schema `dermaguard.m4.t4.v1` binds the reviewed transcript to five file hashes per fold, all three manifest hashes, the validation function and diagnostic source hashes. The transcript is an operator-attested record. SHA-256 pins integrity after review. It cannot authenticate the original producer or establish the historical runtime. An untrusted digest supplied alongside an untrusted log provides no meaningful assurance. The notebook checks the original source snapshot and the current artifact bytes against the recorded inventory.
+
+The original T4 diagnostic labels cross-precision disagreements unresolved. Preserve those flags. The gate requires exact saved logits and classifications, zero changes, exact CUDA replay and CUDA saved-logit loss agreement with selection, and exact six-decimal final summary rounding. CPU float32 and reconstructed weighted OOF loss must agree at the existing tolerances. The original loss values remain separate from unweighted pooled OOF NLL. No tolerance is enlarged. The precise internal arithmetic mechanism remains unknown.
+
+On the supplied account, the five discrepancies are frozen folds 0, 1 and 3 and fine-tuned folds 3 and 4. These are observations, never exceptions in the code. The pasted transcript was truncated at 1,000 bytes on eleven lines. The gate rejected it. Use the byte-identical original JSONL file. The ten preflight fingerprints match the local development manifests, but the artifact bytes have yet to be checked. The historical validation procedure is corroborated by the reported T4 replay. No real development metrics or approved candidate are available locally.
+
+The deployment policy remains raw mean logits without transferred calibration. The export checks five CPU graphs, all six class maps, fixed input and output signatures and hashes. The development checks use one held-out photograph per class per fold for numerical parity only. They compare signed class contributions against gradients, confirm the ensemble target and validate the overlay alpha channel after removing letterbox padding. A tied maximum or missing positive attribution suppresses the overlay. No confidence threshold has been validated. Failed inference must not produce a substitute prediction.
 
 ## 1. Verify ten completed runs
 
@@ -53,19 +80,7 @@ Require all five members to pass logits at rtol 1e-4 and atol 1e-5, and signed m
 
 ## 5. Activate only after separate approval
 
-Use a local isolated application with disposable accounts. Set the approved pin and external directory in the current shell. Rebuild the agent from the root. Keep model explanations off until external processing is authorized.
-
-```powershell
-if (!$reviewedMetadataDigest -or (Get-FileHash "$bundle/metadata.json").Hash -ne $reviewedMetadataDigest) { throw 'Pin mismatch' }
-$env:ML_MODEL_DIR = (Resolve-Path $bundle).Path
-$env:ML_METADATA_SHA256 = $reviewedMetadataDigest
-$env:ML_GEMINI_EXPLANATIONS = 'false'
-docker compose config --quiet
-if ($LASTEXITCODE) { throw 'Configuration failed' }
-docker compose up -d --build --wait agent-service
-if ($LASTEXITCODE) { throw 'Startup failed' }
-docker inspect skin-lesion-agent-service --format '{{range .Mounts}}{{if eq .Destination "/models"}}{{.RW}}{{end}}{{end}}'
-```
+Use the [local startup and rollback guide](DEPLOYMENT.md#local-dg-v1-activation). This starts the local application with the pinned, read-only bundle and checks the internal service status. The following checks apply after approval.
 
 Require false for writable. Verify authenticated GET /api/lesions/ml/status returns the exact approved version and digest. In Chrome upload an authorized development photograph. Compare POST /api/lesions/{lesionId}/records/{recordId}/predict with local Predictor output for identical bytes. Check six finite values, sum within 1e-6, image hash, raw basis, heatmap opacity and PDF values. Reload and repeat to verify one stored entry. Check access denial with a second account. Test compatible and incompatible saved versions where approved bundles exist. With separate consent enable ML_GEMINI_EXPLANATIONS and verify that the plan cannot change any value. Record missing evidence as PENDING.
 
