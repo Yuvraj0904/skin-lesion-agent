@@ -2604,7 +2604,25 @@ export function createLesionService(env, deps = {}) {
           }
         : null;
 
+      if (!previousRecord && comparisonDoc?.previousRecordId) {
+        previousRecord = await LesionRecordModel.findOne({ userId: ownerId, lesionId,
+          recordId: comparisonDoc.previousRecordId }).lean();
+      }
+      const photo = async record => {
+        if (!record?.imageReference?.storageKey) return null;
+        const { buffer } = await this.getRecordImage({ userId: ownerId, lesionId, recordId: record.recordId });
+        return buffer.toString('base64');
+      };
+      const prediction = record => record?.abstained ? null : pdfPrediction(record);
+      const currentPrediction = prediction(currentRecord);
       const reportPayload = {
+        notes: currentRecord.notes || '',
+        previous_notes: previousRecord?.notes || '',
+        photo_base64: await photo(currentRecord),
+        previous_photo_base64: await photo(previousRecord),
+        previous_image_sha256: previousRecord?.imageReference?.sha256 ?? null,
+        attention_base64: currentPrediction ? savedPredictions(currentRecord).at(-1)?.heatmap ?? null : null,
+        abstained: currentRecord.abstained === true,
         user_reference: safeUserRef,
         lesion_id: lesionDoc.lesionId,
         lesion_name: lesionDoc.name || 'Unnamed lesion',
@@ -2621,7 +2639,7 @@ export function createLesionService(env, deps = {}) {
         completion_status: completionStatus || 'record_summary',
         image_quality: sanitizeBoundedPlainData(currentRecord.imageQuality ?? null),
         visual_features: sanitizeBoundedPlainData(currentRecord.analysisResults ?? null),
-        ml_prediction: pdfPrediction(currentRecord),
+        ml_prediction: currentPrediction,
         historical_comparison: sanitizeBoundedPlainData(historicalComparison),
         educational_explanation:
           typeof educationalExplanation === 'string' && educationalExplanation.trim()
@@ -2643,9 +2661,8 @@ export function createLesionService(env, deps = {}) {
         reportPayload,
       });
 
-      const safeLesion = String(lesionDoc.lesionId).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 64);
-      const safeRecord = String(currentRecord.recordId).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 64);
-      const filename = `dermaguard-report-${safeLesion}-${safeRecord}.pdf`;
+
+      const filename = "DermaGuard-Skin-Assessment.pdf";
       return { buffer, filename };
     },
   };

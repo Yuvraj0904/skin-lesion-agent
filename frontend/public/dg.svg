@@ -1,1 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#083344"/><text x="16" y="22" font-family="sans-serif" font-size="16" font-weight="700" fill="#67e8f9" text-anchor="middle">DG</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 44 44" fill="none">
+<path d="M22 2C8 2 2 11 2 22s7 20 20 20 20-9 20-20S36 2 22 2Z" fill="#193C34"/>
+<path d="M12 31c13 0 20-7 20-21-13 1-21 8-20 21Z" stroke="#F5F3EA" stroke-width="2"/>
+<path d="m11 34 13-15M18 26v-7m1 6h7" stroke="#F5F3EA" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

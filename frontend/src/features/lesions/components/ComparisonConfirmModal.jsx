@@ -40,7 +40,7 @@ export function ComparisonConfirmModal({
     function onKeyDown(event) {
       if (event.key === 'Tab' && dialog.current) {
         const panel = dialog.current;
-        const controls = panel.querySelectorAll('button:enabled, input:enabled');
+        const controls = panel.querySelectorAll('button:not([disabled]), input:not([disabled])');
         const first = controls[0] || panel;
         const last = controls[controls.length - 1] || panel;
         const active = document.activeElement;
@@ -72,7 +72,7 @@ export function ComparisonConfirmModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      className="modal-bg"
       role="presentation"
     >
       <div
@@ -81,71 +81,70 @@ export function ComparisonConfirmModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-2xl sm:p-6"
+        className="modal panel"
       >
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-amber-400">
-              Explicit Confirmation Required
+            <p className="caption">
+              Review your selection
             </p>
-            <h2 id={titleId} className="mt-1 text-xl font-bold text-white">
-              Confirm Same Physical Lesion
+            <h2 id={titleId}>
+              Compare two photographs
             </h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             disabled={isComparing}
-            className="rounded-lg px-2 py-1 text-sm text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-50"
+            className="btn"
           >
             Close
           </button>
         </div>
 
-        <p className="mt-3 text-sm text-slate-300">
-          Lesion: <span className="font-semibold text-white">{lesion?.name}</span>{' '}
-          <span className="font-mono text-xs text-slate-400">({lesion?.lesionId})</span>
+        <p className="caption">
+          {lesion?.name}
         </p>
 
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="rounded-xl border border-amber-500/40 bg-slate-950/70 p-3">
-            <p className="text-xs font-semibold uppercase text-amber-300">Previous Record</p>
-            <p className="mt-1 font-mono text-xs text-slate-300">{previousRecord.recordId}</p>
-            <p className="text-xs text-slate-400">
+          <div className="photo-pair">
+            <p className="caption">Previous photograph</p>
+
+            <p className="caption">
               {formatIsoTimestamp(previousRecord.uploadTimestamp)}
             </p>
-            <div className="mt-2 aspect-video overflow-hidden rounded-lg border border-slate-800 bg-slate-950">
+            <div className="frame">
               {prevUrl ? (
                 <img
                   src={prevUrl}
-                  alt={`Previous record ${previousRecord.recordId}`}
+                  alt="Previous photograph"
                   crossOrigin="use-credentials"
                   className="h-full w-full object-contain"
                 />
               ) : (
-                <div className="flex h-full items-center justify-center text-xs text-slate-400">
+                <div className="caption">
                   Image unavailable
                 </div>
               )}
             </div>
           </div>
 
-          <div className="rounded-xl border border-cyan-500/40 bg-slate-950/70 p-3">
-            <p className="text-xs font-semibold uppercase text-cyan-300">Current Record</p>
-            <p className="mt-1 font-mono text-xs text-slate-300">{currentRecord.recordId}</p>
-            <p className="text-xs text-slate-400">
+          <div className="photo-pair">
+            <p className="caption">Current photograph</p>
+
+            <p className="caption">
               {formatIsoTimestamp(currentRecord.uploadTimestamp)}
             </p>
-            <div className="mt-2 aspect-video overflow-hidden rounded-lg border border-slate-800 bg-slate-950">
+            <div className="frame">
               {currUrl ? (
                 <img
                   src={currUrl}
-                  alt={`Current record ${currentRecord.recordId}`}
+                  alt="Current photograph"
                   crossOrigin="use-credentials"
                   className="h-full w-full object-contain"
                 />
               ) : (
-                <div className="flex h-full items-center justify-center text-xs text-slate-400">
+                <div className="caption">
                   Image unavailable
                 </div>
               )}
@@ -153,46 +152,32 @@ export function ComparisonConfirmModal({
           </div>
         </div>
 
-        <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-100">
-          {isAnalyzeMode ? (
-            <>
-              <strong>Educational Notice:</strong> Guided analysis reviews image quality,
-              authorized lesion history, photographic comparison, and safety validation to produce
-              an educational summary. It is <strong>not</strong> a medical diagnosis and does{' '}
-              <strong>not</strong> establish biological change, lesion growth, shrinkage, or cancer.
-            </>
-          ) : (
-            <>
-              <strong>Educational Notice:</strong> OpenCV comparison highlights photographic
-              differences only (lighting, framing, color, and uncalibrated pixel geometry). It does{' '}
-              <strong>not</strong> establish biological change, lesion growth, shrinkage, or cancer,
-              and alignment success does not prove two images show the same spot.
-            </>
-          )}
+        <div className="notice mt-4">
+          {isAnalyzeMode ? 'Guided analysis uses the photographs and saved history to explain what can be compared.' : 'Lighting and camera angle can affect the comparison.'}
+          {' '}Photographic differences do not establish biological change.
         </div>
 
         <label
           htmlFor={checkboxId}
-          className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-slate-700 bg-slate-950/60 p-3 text-sm text-slate-200"
+          className="confirm-check"
         >
           <input
             id={checkboxId}
             type="checkbox"
             checked={confirmed}
             onChange={(e) => setConfirmed(e.target.checked)}
-            className="mt-0.5 h-4 w-4 accent-cyan-500"
+            className="mt-1 h-5 w-5"
           />
           <span>
-            I explicitly confirm that both selected photographs show the{' '}
-            <strong>same physical skin lesion</strong>, and I understand photographic differences
-            do not confirm biological or medical change.
+            I confirm that both photos show the{' '}
+            <strong>same spot</strong>, and understand that differences in the photos may reflect lighting or angle.
           </span>
         </label>
 
         {errorMessage ? (
           <div
             role="alert"
-            className="mt-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-sm text-rose-200"
+            className="error"
           >
             {errorMessage}
           </div>
@@ -203,7 +188,7 @@ export function ComparisonConfirmModal({
             type="button"
             onClick={onClose}
             disabled={isComparing}
-            className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+            className="btn"
           >
             Cancel
           </button>
@@ -211,7 +196,7 @@ export function ComparisonConfirmModal({
             type="button"
             onClick={() => onConfirm({ confirmSameLesion: true })}
             disabled={!confirmed || isComparing}
-            className="rounded-xl bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-50"
+            className="btn primary"
           >
             {isAnalyzeMode
               ? isComparing

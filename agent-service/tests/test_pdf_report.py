@@ -103,28 +103,16 @@ def _generate_ascii_pdf_bytes(monkeypatch, req: PdfReportRequest) -> bytes:
     return generate_pdf_report_bytes(req)
 
 
-def test_generate_pdf_success_with_all_eight_sections(monkeypatch) -> None:
+def test_patient_report_has_two_pages_and_no_private_ids(monkeypatch):
     req = PdfReportRequest.model_validate(_sample_payload())
     pdf_bytes = _generate_ascii_pdf_bytes(monkeypatch, req)
-
-    assert pdf_bytes.startswith(b"%PDF-")
-    assert b"%%EOF" in pdf_bytes[-64:]
+    assert pdf_bytes.startswith(b"%PDF-") and b"%%EOF" in pdf_bytes[-64:]
     extracted = _extract_pdf_text(pdf_bytes)
-    for expected in (
-        "1. User and Record Reference",
-        "2. Image Upload Date and Integrity Metadata",
-        "3. Image Quality Assessment",
-        "4. Extracted Visual Features",
-        "5. Historical Comparison Findings",
-        "6. AI-Generated Educational Explanation",
-        "7. Limitations, Warnings, and Missing Information",
-        "8. Professional Medical Evaluation Disclaimer",
-        "user_abcd1234",
-        "les_phase6_test",
-        "rec_curr_002",
-        "Page 1 of",
-    ):
-        assert expected in extracted, f"Missing section/content in PDF: {expected}"
+    for expected in ("Skin Assessment Report", "Follow-up comparison", "Page 1 of 2", "Page 2 of 2",
+                     "AI-assisted assessment", "Next steps", "Photographic differences"):
+        assert expected in extracted
+    for private in ("user_abcd1234","les_phase6_test","rec_curr_002","cmp_001","lab_border"):
+        assert private not in extracted
 
 
 def test_generate_pdf_unicode_default_font_produces_valid_pdf() -> None:
@@ -144,12 +132,12 @@ def test_generate_pdf_missing_optional_fields_and_comparison(monkeypatch) -> Non
     pdf_bytes = _generate_ascii_pdf_bytes(monkeypatch, req)
     assert pdf_bytes.startswith(b"%PDF-")
     extracted = _extract_pdf_text(pdf_bytes)
-    assert "No historical comparison findings are available" in extracted
-    assert "Image quality assessment data is not available" in extracted
-    assert "NOT a medical device" in extracted
+    assert "Page 1 of 1" in extracted and "Patient  " not in extracted
+    assert "Photo quality information is unavailable" in extracted
+    assert "Not a confirmed medical diagnosis" in extracted
 
 
-def test_generate_pdf_long_text_overflows_to_multiple_pages(monkeypatch) -> None:
+def test_generate_pdf_long_text_stays_within_two_pages(monkeypatch) -> None:
     long_para = " ".join(
         [
             "This educational summary describes image-space quality observations without making any diagnosis."
@@ -159,7 +147,7 @@ def test_generate_pdf_long_text_overflows_to_multiple_pages(monkeypatch) -> None
     req = PdfReportRequest.model_validate(_sample_payload(educational_explanation=long_para))
     pdf_bytes = _generate_ascii_pdf_bytes(monkeypatch, req)
     extracted = _extract_pdf_text(pdf_bytes)
-    assert re.search(r"Page 1 of ([2-9]|\d{2,})", extracted)
+    assert "Page 1 of 2" in extracted and "Page 3 of" not in extracted
     assert "Page 2 of" in extracted
 
 
@@ -220,7 +208,7 @@ def test_reports_pdf_endpoint_auth_headers_and_safety_rejection() -> None:
     )
     assert r_ok.status_code == 200
     assert r_ok.headers["content-type"] == "application/pdf"
-    assert "attachment; filename=\"dermaguard-report-les_phase6_test-rec_curr_002.pdf\"" in r_ok.headers["content-disposition"]
+    assert "attachment; filename=\"DermaGuard-Skin-Assessment.pdf\"" in r_ok.headers["content-disposition"]
     assert r_ok.headers["cache-control"] == "private, no-store"
     assert r_ok.headers["x-content-type-options"] == "nosniff"
     assert r_ok.content.startswith(b"%PDF-")
@@ -261,3 +249,27 @@ def test_generate_pdf_allows_safe_educational_disclaimers_without_false_positive
     req = PdfReportRequest.model_validate(_sample_payload(educational_explanation=safe_text))
     pdf_bytes = generate_pdf_report_bytes(req)
     assert pdf_bytes.startswith(b"%PDF-")
+
+
+def test_long_notes_and_abstention(monkeypatch):
+    from tests.test_ml_reporting import scores
+    payload = _sample_payload(notes="A"*500, previous_record_id=None, historical_comparison=None,
+                              ml_prediction=scores().model_dump(), abstained=True)
+    text = _extract_pdf_text(_generate_ascii_pdf_bytes(monkeypatch, PdfReportRequest(**payload)))
+    assert "Page 1 of 1" in text and "could not assess" in text
+    assert "Melanoma" not in text and "attention map" not in text
+    assert "Full note available in your journal." in text
+
+
+def test_journal_notice_only_for_truncated_notes(monkeypatch):
+    payload = _sample_payload(notes="Short note", previous_notes="W" * 500)
+    text = _extract_pdf_text(_generate_ascii_pdf_bytes(monkeypatch, PdfReportRequest(**payload)))
+    assert text.count("Full note available in your journal.") == 1
+    assert "Page 2 of 2" in text
+
+
+def test_report_rejects_substituted_image():
+    payload = _sample_payload(photo_base64=base64.b64encode(b"invalid").decode())
+    with pytest.raises(ImageProcessingError) as exc:
+        generate_pdf_report_bytes(PdfReportRequest(**payload))
+    assert exc.value.status_code == 422

@@ -81,26 +81,26 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="mx-auto max-w-md">
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-xl">
-        <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">
-          DermaGuard AI Account
-        </p>
-        <h1 className="mt-2 text-2xl font-bold text-white">Create Account</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Register an account for educational skin lesion risk awareness tools.
-        </p>
+    <div className="auth-layout">
+      <div className="auth-photo" aria-hidden="true">
+        <img src="/skin-journal.webp" alt="" />
+        <aside>One photograph at a time.</aside>
+      </div>
+      <section className="auth-form">
+        <p className="eyebrow">Your skin journal</p>
+        <h1>Create Account</h1>
+        <p>Create an account to keep your photographs together.</p>
 
         {formError ? (
           <div
             role="alert"
-            className="mt-5 rounded-xl border border-rose-500/30 bg-rose-950/30 p-3.5 text-sm text-rose-200"
+            className="mt-4 error"
           >
             {formError}
           </div>
         ) : null}
 
-        <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
+        <form onSubmit={handleSubmit} noValidate >
           <AuthFormField
             id="register-name"
             name="name"
@@ -145,7 +145,7 @@ export function RegisterPage() {
             }}
             autoComplete="new-password"
             placeholder="Minimum 8 characters"
-            hint="Use 8 to 72 characters (up to 72 UTF-8 bytes)."
+            hint="Use at least 8 characters, up to 72 bytes."
             error={fieldErrors.password}
             disabled={isSubmitting}
           />
@@ -153,15 +153,15 @@ export function RegisterPage() {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full rounded-xl bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-60"
+            className="btn primary"
           >
             {isSubmitting ? 'Creating account...' : 'Create Account'}
           </button>
         </form>
 
-        <p className="mt-6 text-center text-sm text-slate-400">
+        <p className="mt-6 text-center caption">
           Already have an account?{' '}
-          <Link to={ROUTES.LOGIN} className="font-medium text-cyan-300 hover:text-cyan-200">
+          <Link to={ROUTES.LOGIN} className="font-bold underline">
             Sign in
           </Link>
         </p>

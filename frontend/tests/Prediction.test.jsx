@@ -13,11 +13,12 @@ it('retains saved results and adjusts the attribution overlay when offline', asy
   const onPdf = vi.fn();
   render(<LesionTimeline records={[{ ...photo, mlPredictions: [data] }]} api={api} onPdf={onPdf} />);
   expect(await screen.findByText(/Research model unavailable/)).toBeInTheDocument();
-  expect(screen.queryByText('Run model')).toBeNull();
-  expect(screen.getByText('50.00%')).toBeInTheDocument();
+  expect(screen.queryByText('Run assessment')).toBeNull();
+  expect(screen.getByText('50.0%')).toBeInTheDocument();
+  expect(screen.getByText(/Raw, uncalibrated scores/)).toBeInTheDocument();
   fireEvent.change(screen.getByRole('slider'), { target: { value: '25' } });
-  expect(screen.getByAltText('Grad-CAM attribution')).toHaveStyle({ opacity: '0.25' });
-  fireEvent.click(screen.getByText('Download latest scores PDF'));
+  expect(screen.getByAltText('Model attention map')).toHaveStyle({ opacity: '0.25' });
+  fireEvent.click(screen.getByText('Download report'));
   expect(onPdf).toHaveBeenCalledWith('rec_1');
 });
 
@@ -30,7 +31,7 @@ it('only compares scores from matching model artifacts and offers historical ver
   fireEvent.change(screen.getAllByLabelText('Saved model version')[1],
     { target: { value: data.artifact_sha256 } });
   expect(screen.getByText(/Previous photograph shown/)).toBeInTheDocument();
-  expect(screen.getAllByText('Download latest scores PDF')).toHaveLength(1);
+  expect(screen.queryByText('Download report')).toBeNull();
 });
 
 it('requests only the selected server record and displays errors without scores', async () => {
@@ -38,10 +39,10 @@ it('requests only the selected server record and displays errors without scores'
     predictRecord: vi.fn().mockRejectedValueOnce(new Error()).mockResolvedValueOnce(data) };
   const save = vi.fn();
   render(<LesionTimeline records={[photo]} api={api} onSave={save} />);
-  fireEvent.click(await screen.findByText('Run model'));
+  fireEvent.click(await screen.findByText('Run assessment'));
   expect(await screen.findByRole('alert')).toBeInTheDocument();
   expect(screen.queryByText('MEL')).toBeNull();
-  fireEvent.click(screen.getByText('Run model'));
+  fireEvent.click(screen.getByText('Run assessment'));
   await waitFor(() => expect(save).toHaveBeenCalledWith('rec_1', data));
   expect(api.predictRecord).toHaveBeenCalledWith('les_1', 'rec_1', expect.any(AbortSignal));
 });
@@ -64,4 +65,29 @@ it('compares like score bases and recovers from a failed status request', async 
   expect(screen.getByText(/No previous calibrated scores/)).toBeInTheDocument();
   fireEvent.click(screen.getByLabelText('Show raw scores'));
   expect(screen.getByText(/Previous photograph shown/)).toBeInTheDocument();
+});
+
+it('withholds class attribution when the highest scores tie', () => {
+  const tied = { ...data, raw: { ...data.raw, ACK: .3, BCC: .3 } };
+  render(<LesionTimeline records={[{ ...photo, mlPredictions: [tied] }]} />);
+  expect(screen.getByText(/highest scores are tied/)).toBeInTheDocument();
+  expect(screen.queryByRole('slider')).toBeNull();
+});
+
+it('withholds scores and attention maps when an assessment abstains', () => {
+  render(<LesionTimeline records={[{ ...photo, abstained: true, mlPredictions: [data] }]} />);
+  expect(screen.getByText(/could not assess this photograph/)).toBeInTheDocument();
+  expect(screen.queryByText('50.0%')).toBeNull();
+  expect(screen.queryByAltText('Model attention map')).toBeNull();
+});
+
+it('explains a temporary request limit without showing a result', async () => {
+  const api = {
+    modelStatus: vi.fn().mockResolvedValue({ available: true }),
+    predictRecord: vi.fn().mockRejectedValue({ statusCode: 429 }),
+  };
+  render(<LesionTimeline records={[photo]} api={api} />);
+  fireEvent.click(await screen.findByText('Run assessment'));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/too many requests/i);
+  expect(screen.queryByText('Model attention map')).toBeNull();
 });

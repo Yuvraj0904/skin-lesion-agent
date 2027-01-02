@@ -84,7 +84,7 @@ function renderInline(text, keyPrefix) {
       parts.push(
         <code
           key={key}
-          className="rounded bg-slate-800/90 px-1 py-0.5 font-mono text-[12px] text-indigo-200"
+          className="rounded bg-[var(--mist)] px-1 py-0.5 font-mono text-[12px]"
         >
           {token.slice(1, -1)}
         </code>,
@@ -97,7 +97,7 @@ function renderInline(text, keyPrefix) {
       parts.push(
         <span
           key={key}
-          className="inline rounded bg-slate-800/60 px-1 font-mono text-[13px] text-indigo-200"
+          className="inline rounded bg-[var(--mist)] px-1 font-mono text-[13px]"
         >
           {formatSimpleLatex(inner)}
         </span>,
@@ -112,7 +112,7 @@ function renderInline(text, keyPrefix) {
       (token.startsWith('__') && token.endsWith('__'))
     ) {
       parts.push(
-        <strong key={key} className="font-semibold text-white">
+        <strong key={key} className="font-semibold">
           {renderInline(token.slice(2, -2), key)}
         </strong>,
       );
@@ -121,7 +121,7 @@ function renderInline(text, keyPrefix) {
       (token.startsWith('_') && token.endsWith('_'))
     ) {
       parts.push(
-        <em key={key} className="italic text-slate-200">
+        <em key={key} className="italic">
           {renderInline(token.slice(1, -1), key)}
         </em>,
       );
@@ -226,7 +226,7 @@ export function SafeEducationalSummary({ text }) {
   const normalized = typeof text === 'string' ? text.trim() : '';
   if (!normalized) {
     return (
-      <p className="mt-2 text-sm leading-relaxed text-slate-300">
+      <p className="mt-2 text-sm leading-relaxed">
         {EMPTY_SUMMARY_FALLBACK}
       </p>
     );
@@ -235,23 +235,23 @@ export function SafeEducationalSummary({ text }) {
   const blocks = parseMarkdownBlocks(normalized);
 
   return (
-    <div className="mt-2 space-y-2.5 text-sm leading-relaxed text-slate-100">
+    <div className="mt-2 space-y-2.5 text-sm leading-relaxed">
       {blocks.map((block, idx) => {
         const key = `b${idx}`;
         if (block.type === 'hr') {
-          return <hr key={key} className="border-slate-800" />;
+          return <hr key={key} className="border-[var(--line)]" />;
         }
         if (block.type === 'heading') {
           if (block.level === 1) {
             return (
-              <h4 key={key} className="pt-1 text-base font-bold text-white">
+              <h4 key={key} className="pt-1 text-base font-bold">
                 {renderInline(block.text, key)}
               </h4>
             );
           }
           if (block.level === 2) {
             return (
-              <h4 key={key} className="pt-1 text-sm font-bold text-slate-100">
+              <h4 key={key} className="pt-1 text-sm font-bold">
                 {renderInline(block.text, key)}
               </h4>
             );
@@ -259,7 +259,7 @@ export function SafeEducationalSummary({ text }) {
           return (
             <h5
               key={key}
-              className="pt-1 text-xs font-semibold uppercase tracking-wide text-indigo-200"
+              className="pt-1 text-xs font-semibold uppercase tracking-wide"
             >
               {renderInline(block.text, key)}
             </h5>
@@ -267,7 +267,7 @@ export function SafeEducationalSummary({ text }) {
         }
         if (block.type === 'ul') {
           return (
-            <ul key={key} className="list-disc space-y-1 pl-5 text-sm text-slate-100">
+            <ul key={key} className="list-disc space-y-1 pl-5 text-sm">
               {block.items.map((item, j) => (
                 <li key={`${key}-li${j}`}>{renderInline(item, `${key}-li${j}`)}</li>
               ))}
@@ -276,7 +276,7 @@ export function SafeEducationalSummary({ text }) {
         }
         if (block.type === 'ol') {
           return (
-            <ol key={key} className="list-decimal space-y-1 pl-5 text-sm text-slate-100">
+            <ol key={key} className="list-decimal space-y-1 pl-5 text-sm">
               {block.items.map((item, j) => (
                 <li key={`${key}-li${j}`}>{renderInline(item, `${key}-li${j}`)}</li>
               ))}
@@ -284,7 +284,7 @@ export function SafeEducationalSummary({ text }) {
           );
         }
         return (
-          <p key={key} className="break-words text-sm leading-relaxed text-slate-100">
+          <p key={key} className="break-words text-sm leading-relaxed">
             {block.lines.map((line, j) => (
               <Fragment key={`${key}-l${j}`}>
                 {j > 0 ? <br /> : null}

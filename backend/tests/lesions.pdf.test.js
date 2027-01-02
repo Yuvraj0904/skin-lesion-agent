@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { describe, it } from 'node:test';
 import mongoose from 'mongoose';
 import request from 'supertest';
@@ -61,13 +62,16 @@ describe('Phase 6 — POST /api/lesions/:lesionId/records/:currentRecordId/repor
   const lesions = [
     { userId: userAId, lesionId: 'les_owner_a', name: 'Synthetic A', description: 'QA' },
   ];
+  const photo = Buffer.from('a synthetic photograph');
+  const photoDigest = createHash('sha256').update(photo).digest('hex');
   const records = [
     {
       userId: userAId,
       lesionId: 'les_owner_a',
       recordId: 'rec_a_1',
       uploadTimestamp: new Date('2026-12-20T10:00:00Z'),
-      imageReference: { sha256: 'a'.repeat(64), mimeType: 'image/png', originalFilename: 'a.png' },
+      notes: 'Taken in daylight.',
+      imageReference: { storageKey: 'owner-a/photo.png', sha256: photoDigest, mimeType: 'image/png', originalFilename: 'a.png' },
       imageQuality: { overall_status: 'fair' },
       analysisResults: { overall_reliability: 'experimental_computed' },
     },
@@ -98,6 +102,12 @@ describe('Phase 6 — POST /api/lesions/:lesionId/records/:currentRecordId/repor
         LesionModel: makeFakeModel(lesions),
         LesionRecordModel: makeFakeModel(records),
         LesionComparisonModel: makeFakeModel(comparisons),
+        storageService: {
+          async readImageBuffer(key) {
+            assert.equal(key, 'owner-a/photo.png');
+            return photo;
+          },
+        },
         agentClient,
       },
     });
@@ -137,7 +147,7 @@ describe('Phase 6 — POST /api/lesions/:lesionId/records/:currentRecordId/repor
     assert.match(res.headers['content-type'], /application\/pdf/);
     assert.equal(
       res.headers['content-disposition'],
-      'attachment; filename="dermaguard-report-les_owner_a-rec_a_1.pdf"',
+      'attachment; filename="DermaGuard-Skin-Assessment.pdf"',
     );
     assert.equal(res.headers['cache-control'], 'private, no-store');
     assert.equal(res.headers['x-content-type-options'], 'nosniff');
@@ -146,6 +156,10 @@ describe('Phase 6 — POST /api/lesions/:lesionId/records/:currentRecordId/repor
     assert.equal(seenUserHeader, String(userAId));
     assert.equal(seenBody.lesion_id, 'les_owner_a');
     assert.equal(seenBody.current_record_id, 'rec_a_1');
+    assert.equal(seenBody.image_sha256, photoDigest);
+    assert.equal(seenBody.photo_base64, photo.toString('base64'));
+    assert.equal(seenBody.notes, 'Taken in daylight.');
+    assert.equal(seenBody.patient_name, undefined);
     assert.ok(!res.body.toString('utf8').includes(env.internalServiceToken));
     assert.ok(!JSON.stringify(res.headers).includes(env.internalServiceToken));
   });

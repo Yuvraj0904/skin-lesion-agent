@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 
 from fastapi import APIRouter, Depends, Response
 
@@ -15,15 +14,6 @@ from app.schemas.report import PdfReportRequest
 from app.services.pdf_report_service import generate_pdf_report_bytes
 
 router = APIRouter(prefix="/api/v1/reports", tags=["reports"])
-
-_SAFE_FILENAME_SEGMENT = re.compile(r"[^a-zA-Z0-9_-]+")
-
-
-def _build_safe_pdf_filename(lesion_id: str, record_id: str) -> str:
-    safe_lesion = _SAFE_FILENAME_SEGMENT.sub("_", lesion_id)[:64] or "lesion"
-    safe_record = _SAFE_FILENAME_SEGMENT.sub("_", record_id)[:64] or "record"
-    return f"dermaguard-report-{safe_lesion}-{safe_record}.pdf"
-
 
 @router.post(
     "/pdf",
@@ -41,7 +31,7 @@ def _build_safe_pdf_filename(lesion_id: str, record_id: str) -> str:
 )
 async def generate_report_pdf(payload: PdfReportRequest) -> Response:
     pdf_bytes = generate_pdf_report_bytes(payload)
-    filename = _build_safe_pdf_filename(payload.lesion_id, payload.current_record_id)
+    filename = "DermaGuard-Skin-Assessment.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

@@ -113,20 +113,20 @@ export function LoginPage() {
       : contextSessionExpiredNotice || '';
 
   return (
-    <div className="mx-auto max-w-md">
-      <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-8 shadow-xl">
-        <p className="text-xs font-semibold uppercase tracking-widest text-cyan-400">
-          DermaGuard AI Account
-        </p>
-        <h1 className="mt-2 text-2xl font-bold text-white">Sign In</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Access your protected DermaGuard AI educational workspace.
-        </p>
+    <div className="auth-layout">
+      <div className="auth-photo" aria-hidden="true">
+        <img src="/skin-journal.webp" alt="" />
+        <aside>One photograph at a time.</aside>
+      </div>
+      <section className="auth-form">
+        <p className="eyebrow">Welcome back</p>
+        <h1>Sign In</h1>
+        <p>Sign in to see your photographs and assessments.</p>
 
         {registrationSuccess ? (
           <div
             role="status"
-            className="mt-5 rounded-xl border border-emerald-500/30 bg-emerald-950/30 p-3.5 text-sm text-emerald-200"
+            className="mt-4 notice"
           >
             Account created successfully. Sign in with your credentials to continue.
           </div>
@@ -135,7 +135,7 @@ export function LoginPage() {
         {sessionExpiredNotice ? (
           <div
             role="status"
-            className="mt-5 rounded-xl border border-amber-500/30 bg-amber-950/30 p-3.5 text-sm text-amber-200"
+            className="mt-4 warning"
           >
             {sessionExpiredNotice}
           </div>
@@ -144,7 +144,7 @@ export function LoginPage() {
         {logoutNotice ? (
           <div
             role="status"
-            className="mt-5 rounded-xl border border-amber-500/30 bg-amber-950/30 p-3.5 text-sm text-amber-200"
+            className="mt-4 warning"
           >
             Your local authentication state has been cleared, but the server may not have confirmed
             cookie removal ({logoutNotice}).
@@ -154,13 +154,13 @@ export function LoginPage() {
         {formError ? (
           <div
             role="alert"
-            className="mt-5 rounded-xl border border-rose-500/30 bg-rose-950/30 p-3.5 text-sm text-rose-200"
+            className="mt-4 error"
           >
             {formError}
           </div>
         ) : null}
 
-        <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
+        <form onSubmit={handleSubmit} noValidate >
           <AuthFormField
             id="login-email"
             name="email"
@@ -169,7 +169,7 @@ export function LoginPage() {
             value={email}
             onChange={handleEmailChange}
             autoComplete="email"
-            placeholder="clinician@example.com"
+            placeholder="you@example.com"
             error={fieldErrors.email}
             disabled={isSubmitting}
           />
@@ -190,15 +190,15 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full rounded-xl bg-cyan-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-60"
+            className="btn primary"
           >
             {isSubmitting ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
 
-        <p className="mt-6 text-center text-sm text-slate-400">
+        <p className="mt-6 text-center caption">
           Don&apos;t have an account?{' '}
-          <Link to={ROUTES.REGISTER} className="font-medium text-cyan-300 hover:text-cyan-200">
+          <Link to={ROUTES.REGISTER} className="font-bold underline">
             Create an account
           </Link>
         </p>

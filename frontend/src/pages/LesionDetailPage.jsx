@@ -40,6 +40,17 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
   const [pdfSuccess, setPdfSuccess] = useState('');
 
   // Generation tokens & AbortControllers prevent stale async responses across A -> B -> A races (H5 / L2).
+  const comparisonSection = useRef(null);
+  const analysisSection = useRef(null);
+  const showResult = useRef(null);
+  useEffect(() => {
+    const section = showResult.current?.current;
+    if (!section || confirmModalOpen) return;
+    showResult.current = null;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView?.({ block: 'start' });
+  }, [activeComparison, activeAnalysis, confirmModalOpen]);
+
   const loadEpochRef = useRef(0);
   const uploadEpochRef = useRef(0);
   const compareEpochRef = useRef(0);
@@ -213,7 +224,7 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
         Array.isArray(result?.warnings) && result.warnings.length > 0
           ? ` Note: ${result.warnings.join(' ')}`
           : '';
-      setNotice(`New historical photograph saved.${warnSuffix}`);
+      setNotice(`Follow-up photograph saved.${warnSuffix}`);
       return true;
     } catch (error) {
       if (isAbortError(error) || !isUploadActive()) {
@@ -290,6 +301,7 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
       ) {
         return;
       }
+      showResult.current = comparisonSection;
       setActiveComparison(comparison);
       setDetails((prev) =>
         prev?.lesion?.lesionId === targetLesionId
@@ -302,8 +314,8 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
       setConfirmModalOpen(false);
       setNotice(
         comparison?.reliability === 'unreliable'
-          ? 'Comparison completed with unreliable photographic reliability. Review the warnings carefully.'
-          : 'Photographic comparison report generated.',
+          ? 'The photos could not be aligned reliably.'
+          : 'Your comparison is ready.',
       );
     } catch (error) {
       if (
@@ -368,6 +380,7 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
       ) {
         return;
       }
+      showResult.current = analysisSection;
       setActiveAnalysis(analysis);
       setPdfError('');
       setPdfSuccess('');
@@ -467,7 +480,7 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-      setPdfSuccess(recordOnly ? 'Record PDF downloaded without the guided narrative.' : `PDF report downloaded (${filename}).`);
+      setPdfSuccess('Your report has been downloaded.');
     } catch (error) {
       if (
         isAbortError(error) ||
@@ -507,29 +520,29 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
     return (
       <div
         role="status"
-        className="rounded-2xl border border-slate-800 bg-slate-900/60 p-10 text-center text-sm text-slate-300"
+        className="empty"
       >
-        Loading lesion details...
+        Loading assessment…
       </div>
     );
   }
 
   if (status === 'error' || !details?.lesion || details.lesion.lesionId !== lesionId) {
     return (
-      <div role="alert" className="rounded-2xl border border-rose-500/40 bg-rose-500/10 p-8 text-center">
-        <h1 className="text-xl font-semibold text-white">Lesion Unavailable</h1>
-        <p className="mt-2 text-sm text-rose-200">{errorMessage || 'Lesion record was not found.'}</p>
+      <div role="alert" className="empty">
+        <h1 >Assessment unavailable</h1>
+        <p className="error">{errorMessage || 'Lesion record was not found.'}</p>
         <div className="mt-5 flex justify-center gap-3">
           <button
             type="button"
             onClick={loadDetails}
-            className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-sm text-slate-100 hover:bg-slate-700"
+            className="btn"
           >
             Retry
           </button>
           <Link
             to={ROUTES.LESIONS}
-            className="rounded-xl bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400"
+            className="btn primary"
           >
             Back to Lesion History
           </Link>
@@ -569,34 +582,34 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
     activeAnalysis && activeAnalysis.lesionId === lesion.lesionId ? activeAnalysis : null;
 
   return (
-    <div className="space-y-8">
+    <div className="stack journal">
       <div>
         <Link
           to={ROUTES.LESIONS}
-          className="text-xs font-medium text-cyan-300 hover:text-cyan-200"
+          className="text-link"
         >
-          ← Back to Lesion History
+          ← Assessment history
         </Link>
       </div>
 
-      <section className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 to-slate-950 p-7 shadow-xl">
+      <section className="overview">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="font-mono text-xs text-cyan-400">{lesion.lesionId}</p>
-            <h1 className="mt-1 text-3xl font-bold tracking-tight text-white">{lesion.name}</h1>
+            <p className="eyebrow">Assessment overview</p>
+            <h1 >{lesion.name}</h1>
             {lesion.description ? (
-              <p className="mt-2 max-w-2xl text-sm text-slate-300">{lesion.description}</p>
+              <p className="lead">{lesion.description}</p>
             ) : null}
           </div>
 
-          <dl className="flex flex-wrap gap-5 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs">
+          <dl className="flex gap-6 caption">
             <div>
-              <dt className="text-slate-400">Photographs</dt>
-              <dd className="text-lg font-bold text-white">{records.length}</dd>
+              <dt className="caption">Photographs</dt>
+              <dd className="font-bold text-lg">{records.length}</dd>
             </div>
             <div>
-              <dt className="text-slate-400">Comparisons</dt>
-              <dd className="text-lg font-bold text-white">{comparisons.length}</dd>
+              <dt className="caption">Comparisons</dt>
+              <dd className="font-bold text-lg">{comparisons.length}</dd>
             </div>
           </dl>
         </div>
@@ -605,21 +618,23 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
       {notice ? (
         <div
           role="status"
-          className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200"
+          className="notice"
         >
           {notice}
         </div>
       ) : null}
 
-      <AddRecordForm key={lesion.lesionId} onSubmit={handleAddRecord} isSubmitting={isUploading} />
+      <details className="followup" open={!records.length}>
+        <summary>{records.length ? 'Add a follow-up photograph' : 'Add your first photograph'}</summary>
+        <AddRecordForm key={lesion.lesionId} onSubmit={handleAddRecord} isSubmitting={isUploading} />
+      </details>
 
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+      <section className="stack">
+        <div className="spread">
           <div>
-            <h2 className="text-xl font-semibold text-white">Chronological Upload Timeline</h2>
-            <p className="mt-1 text-xs text-slate-400">
-              All entries below belong to <span className="font-mono text-slate-200">{lesion.lesionId}</span>.
-              Select one Previous and one Current photograph to review and explicitly confirm before comparing.
+            <h2 >Photograph history</h2>
+            <p className="caption">
+              Choose an earlier and a later photograph to compare the same spot.
             </p>
           </div>
 
@@ -633,7 +648,7 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
                   setConfirmModalMode('analyze');
                   setConfirmModalOpen(true);
                 }}
-                className="rounded-xl border border-indigo-400/50 bg-indigo-500/20 px-4 py-2 text-sm font-semibold text-indigo-100 transition hover:bg-indigo-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                className="btn"
               >
                 {isAnalyzing ? 'Analyzing...' : 'Run Guided Analysis'}
               </button>
@@ -645,7 +660,7 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
                   setConfirmModalMode('compare');
                   setConfirmModalOpen(true);
                 }}
-                className="rounded-xl bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
+                className="btn primary"
               >
                 Review &amp; Compare Selected
               </button>
@@ -656,7 +671,7 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
         {isReversedOrder ? (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-100"
+            className="warning spread"
           >
             <span>
               The selected Previous photograph is newer than the selected Current photograph. Swap
@@ -665,14 +680,15 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
             <button
               type="button"
               onClick={handleSwapSelection}
-              className="rounded-lg border border-amber-400/50 bg-amber-500/20 px-3 py-1 font-semibold text-amber-100 hover:bg-amber-500/30"
+              className="btn"
             >
               Swap Previous &amp; Current
             </button>
           </div>
         ) : null}
 
-        {pdfError && !visibleAnalysis && <p role="alert" className="text-rose-200">{pdfError}</p>}
+        {pdfSuccess && !visibleAnalysis && <p role="status" className="notice">{pdfSuccess}</p>}
+        {pdfError && !visibleAnalysis && <p role="alert" className="error">{pdfError}</p>}
         <LesionTimeline
           key={lesion.lesionId}
           api={lesionsApi}
@@ -700,8 +716,8 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
       </section>
 
       {comparisons.length > 0 ? (
-        <section className="space-y-4">
-          <h2 className="text-xl font-semibold text-white">Comparison History</h2>
+        <section className="stack">
+          <h2 >Previous comparisons</h2>
           <div className="flex flex-wrap gap-2">
             {comparisons.map((cmp) => {
               const isSelected = visibleComparison?.comparisonId === cmp.comparisonId;
@@ -709,16 +725,12 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
                 <button
                   key={cmp.comparisonId}
                   type="button"
-                  onClick={() => setActiveComparison(cmp)}
+                  onClick={() => { showResult.current = comparisonSection; setActiveComparison({ ...cmp }); }}
                   aria-pressed={isSelected}
-                  className={`flex max-w-full flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-xs transition ${
-                    isSelected
-                      ? 'border-cyan-400 bg-cyan-500/15 text-white'
-                      : 'border-slate-800 bg-slate-900/60 text-slate-300 hover:border-slate-700'
-                  }`}
+                  className="btn"
                 >
-                  <span className="font-mono">{cmp.comparisonId}</span>
-                  <span className="text-slate-400">
+                  <span>Comparison</span>
+                  <span className="caption">
                     ({formatIsoTimestamp(cmp.comparisonTimestamp)})
                   </span>
                   <ReliabilityBadge reliability={cmp.reliability} />
@@ -730,6 +742,7 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
       ) : null}
 
       {visibleAnalysis ? (
+        <div className="review-output" tabIndex={-1} ref={analysisSection}>
         <AgentAnalysisResultView
           analysis={visibleAnalysis}
           onDownloadPdf={handleDownloadReportPdf}
@@ -740,10 +753,14 @@ export function LesionDetailPage({ lesionsApi: propLesionsApi, apiBaseUrl }) {
           pdfError={pdfError}
           pdfSuccess={pdfSuccess}
         />
+        </div>
       ) : null}
 
       {visibleComparison ? (
-        <ComparisonResultView comparison={visibleComparison} apiBaseUrl={apiBaseUrl} />
+        <div className="review-output" tabIndex={-1} ref={comparisonSection}>
+        <ComparisonResultView comparison={visibleComparison} apiBaseUrl={apiBaseUrl} records={records}
+          onPdf={handleDownloadReportPdf} pdfBusy={isDownloadingPdf}/>
+        </div>
       ) : null}
 
       {confirmModalOpen ? (

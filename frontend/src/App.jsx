@@ -5,12 +5,12 @@ import { AppRouter } from './routes/AppRouter.jsx';
 export function App() {
   try {
     loadFrontendEnv();
-  } catch (configError) {
+  } catch {
     return (
-      <main className="min-h-screen flex items-center justify-center bg-slate-950 p-6 text-slate-100">
-        <div className="max-w-lg rounded-2xl border border-rose-500/40 bg-rose-950/30 p-6">
-          <h1 className="text-lg font-semibold text-rose-200">Frontend Configuration Error</h1>
-          <p className="mt-2 text-sm text-rose-300">{configError.message}</p>
+      <main className="wrap page">
+        <div className="empty">
+          <h1 >Service unavailable</h1>
+          <p>Check your connection and try refreshing the page.</p>
         </div>
       </main>
     );

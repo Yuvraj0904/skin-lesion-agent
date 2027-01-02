@@ -83,7 +83,7 @@ const UNRELIABLE_COMPARISON = {
   unavailableMeasurements: ['Spatial pixel-wise color difference map (normalized Lab dE)'],
   warnings: ['Poor image quality prevents reliable comparison.'],
   limitations: ['Photographic differences do NOT confirm biological change.'],
-  disclaimer: 'Educational use only — NOT a medical diagnosis.',
+  disclaimer: 'AI-assisted assessment. Not a confirmed medical diagnosis.',
   artifacts: {
     previous: '/api/lesions/les_abc123/comparisons/cmp_unrel1/artifacts/previous',
     current: '/api/lesions/les_abc123/comparisons/cmp_unrel1/artifacts/current',
@@ -116,13 +116,13 @@ describe('Phase 5 — Frontend Lesion History & Comparison', () => {
 
     renderApp(lesionsApi);
     await waitFor(() => {
-      expect(screen.getByText(/Loading lesion records/i)).toBeInTheDocument();
+      expect(screen.getByText(/Loading your history/i)).toBeInTheDocument();
       expect(lesionsApi.listLesions).toHaveBeenCalledTimes(1);
     });
 
     resolveList([]);
     await waitFor(() => {
-      expect(screen.getByText(/No Lesion Records Yet/i)).toBeInTheDocument();
+      expect(screen.getByText(/Your journal is empty/i)).toBeInTheDocument();
     });
   });
 
@@ -136,7 +136,7 @@ describe('Phase 5 — Frontend Lesion History & Comparison', () => {
 
     renderApp(lesionsApi);
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent(/Network outage/i);
+      expect(screen.getByRole('alert')).toHaveTextContent(/Your history could not be loaded/i);
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
@@ -158,10 +158,10 @@ describe('Phase 5 — Frontend Lesion History & Comparison', () => {
     renderApp(lesionsApi);
     await waitFor(() => {
       expect(screen.getByText('Left Forearm Spot')).toBeInTheDocument();
-      expect(screen.getByText('les_abc123')).toBeInTheDocument();
+      expect(screen.queryByText('les_abc123')).not.toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('link', { name: /Open Lesion/i }));
+    fireEvent.click(screen.getByRole('link', { name: /Open assessment/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Left Forearm Spot/i })).toBeInTheDocument();
       expect(screen.getByText('Baseline photo')).toBeInTheDocument();
@@ -229,9 +229,9 @@ describe('Phase 5 — Frontend Lesion History & Comparison', () => {
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       );
       expect(
-        screen.getByText(/Comparison Unreliable — Not Suitable for Meaningful Visual Review/i),
+        screen.getByText(/photographs could not be aligned reliably/i),
       ).toBeInTheDocument();
-      expect(screen.getByText(/Educational use only — NOT a medical diagnosis/i)).toBeInTheDocument();
+      expect(screen.getByText(/AI-assisted assessment. Not a confirmed medical diagnosis/i)).toBeInTheDocument();
     });
   });
 
@@ -435,7 +435,7 @@ describe('Phase 5 — Frontend Lesion History & Comparison', () => {
       ).toBeInTheDocument();
       expect(screen.getByText(/Retrieved 2 authorized historical records/i)).toBeInTheDocument();
       expect(
-        screen.getByText(/Comparison Unreliable — Not Suitable for Visual Trend Review/i),
+        screen.getByText(/photos could not be aligned reliably/i),
       ).toBeInTheDocument();
       expect(screen.getByText(/No calibrated scale available/i)).toBeInTheDocument();
       expect(screen.getByText(/NOT a medical device/i)).toBeInTheDocument();
@@ -686,14 +686,14 @@ describe('Phase 5 — Frontend Lesion History & Comparison', () => {
 
     await waitFor(() => expect(screen.getByRole('heading', { name: /Lesion Alpha/i })).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText(/Photograph \*/i), { target: { files: [fakeFile] } });
-    fireEvent.click(screen.getByRole('button', { name: /Upload Image Record/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save follow-up/i }));
     await waitFor(() => expect(lesionsApi.addImageRecord).toHaveBeenCalledTimes(1));
 
     // Navigate A -> B -> A; first upload signal must abort
     fireEvent.click(screen.getByRole('link', { name: /Nav B/i }));
     await waitFor(() => expect(screen.getByRole('heading', { name: /Lesion Beta/i })).toBeInTheDocument());
     expect(uploadSignalA?.aborted).toBe(true);
-    expect(screen.getByRole('button', { name: /Upload Image Record/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Save follow-up/i })).toBeEnabled();
 
     fireEvent.click(screen.getByRole('link', { name: /Nav A/i }));
     await waitFor(() => expect(screen.getByRole('heading', { name: /Lesion Alpha/i })).toBeInTheDocument());
@@ -709,7 +709,7 @@ describe('Phase 5 — Frontend Lesion History & Comparison', () => {
       return new Promise(() => {});
     });
     fireEvent.change(screen.getByLabelText(/Photograph \*/i), { target: { files: [fakeFile] } });
-    fireEvent.click(screen.getByRole('button', { name: /Upload Image Record/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save follow-up/i }));
     await waitFor(() => expect(unmountSignal).toBeDefined());
     unmount();
     expect(unmountSignal.aborted).toBe(true);
@@ -728,7 +728,7 @@ describe('Phase 5 — Frontend Lesion History & Comparison', () => {
     const r503 = renderApp(api503, [buildLesionDetailRoute('les_abc123')]);
     await waitFor(() => expect(screen.getByText('Baseline photo')).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText(/Photograph \*/i), { target: { files: [fakeFile] } });
-    fireEvent.click(screen.getByRole('button', { name: /Upload Image Record/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save follow-up/i }));
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(/Upload service unavailable/i);
       expect(screen.getByRole('heading', { name: /Left Forearm Spot/i })).toBeInTheDocument();
@@ -749,7 +749,7 @@ describe('Phase 5 — Frontend Lesion History & Comparison', () => {
     renderApp(api401, [buildLesionDetailRoute('les_abc123')]);
     await waitFor(() => expect(screen.getByText('Baseline photo')).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText(/Photograph \*/i), { target: { files: [fakeFile] } });
-    fireEvent.click(screen.getByRole('button', { name: /Upload Image Record/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save follow-up/i }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Sign In/i })).toBeInTheDocument();
       expect(
@@ -796,24 +796,24 @@ describe('Phase 5 — Frontend Lesion History & Comparison', () => {
     fireEvent.change(noteInput, { target: { value: 'Keep my typed note' } });
 
     // 1. Abort
-    fireEvent.click(screen.getByRole('button', { name: /Upload Image Record/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save follow-up/i }));
     await waitFor(() => expect(lesionsApi.addImageRecord).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByText(/New historical photograph saved/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Follow-up photograph saved/i)).not.toBeInTheDocument();
     expect(noteInput).toHaveValue('Keep my typed note');
 
     // 2. Missing result.record
-    fireEvent.click(screen.getByRole('button', { name: /Upload Image Record/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save follow-up/i }));
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent(/did not return a saved image record/i),
     );
-    expect(screen.queryByText(/New historical photograph saved/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Follow-up photograph saved/i)).not.toBeInTheDocument();
     expect(noteInput).toHaveValue('Keep my typed note');
 
     // 3. Genuine success
-    fireEvent.click(screen.getByRole('button', { name: /Upload Image Record/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Save follow-up/i }));
     await waitFor(() => {
-      expect(screen.getByText(/New historical photograph saved/i)).toBeInTheDocument();
+      expect(screen.getByText(/Follow-up photograph saved/i)).toBeInTheDocument();
       expect(screen.getByText('Verified saved upload')).toBeInTheDocument();
     });
     expect(noteInput).toHaveValue('');

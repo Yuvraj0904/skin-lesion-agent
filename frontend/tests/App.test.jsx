@@ -42,9 +42,9 @@ describe('Frontend Environment & Foundation Routing', () => {
     );
 
     expect(
-      screen.getByRole('heading', { level: 1, name: /Agentic AI-Based Skin Lesion Analysis/i }),
+      screen.getByRole('heading', { level: 1, name: /Keep a closer/i }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Inspect System Health/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /System status/i })).toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getAllByRole('link', { name: /Sign In/i }).length).toBeGreaterThan(0);

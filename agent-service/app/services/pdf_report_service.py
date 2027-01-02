@@ -7,29 +7,16 @@ Never writes permanent public report files; renders exclusively into BytesIO.
 from __future__ import annotations
 
 import io
+import math
 import os
 import re
 from datetime import datetime, timezone
-from typing import Any
-from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
-from reportlab.platypus import (
-    HRFlowable,
-    Paragraph,
-    SimpleDocTemplate,
-    Spacer,
-    Table,
-    TableStyle,
-)
-
-from app.agents.runtime_context import AGENT_EDUCATIONAL_DISCLAIMER
 from app.schemas.report import PdfReportRequest
 from app.tools.agent_tools import detect_prohibited_claims
 from app.tools.image_exceptions import ImageProcessingError
@@ -105,99 +92,6 @@ def _ensure_fonts() -> tuple[str, str, bool]:
     return _FONT_REGULAR, _FONT_BOLD, False
 
 
-_LATEX_TO_UNICODE: tuple[tuple[str, str], ...] = (
-    (r"\\Delta(?![a-zA-Z])", "Δ"),
-    (r"\\delta(?![a-zA-Z])", "δ"),
-    (r"\\alpha(?![a-zA-Z])", "α"),
-    (r"\\beta(?![a-zA-Z])", "β"),
-    (r"\\gamma(?![a-zA-Z])", "γ"),
-    (r"\\sigma(?![a-zA-Z])", "σ"),
-    (r"\\pm(?![a-zA-Z])", "±"),
-    (r"\\approx(?![a-zA-Z])", "≈"),
-    (r"\\leq?(?![a-zA-Z])", "≤"),
-    (r"\\geq?(?![a-zA-Z])", "≥"),
-    (r"\\neq?(?![a-zA-Z])", "≠"),
-    (r"\\times(?![a-zA-Z])", "×"),
-    (r"\^\s*\{\s*\\circ\s*\}|\^\\circ", "°"),
-    (r"\\rightarrow(?![a-zA-Z])|\\to(?![a-zA-Z])", "→"),
-    (r"\^2(?![0-9a-zA-Z])", "²"),
-    (r"\^3(?![0-9a-zA-Z])", "³"),
-)
-
-_UNICODE_TO_ASCII_FALLBACK: dict[str, str] = {
-    "Δ": "Delta",
-    "δ": "delta",
-    "α": "alpha",
-    "β": "beta",
-    "γ": "gamma",
-    "σ": "sigma",
-    "±": "+/-",
-    "≈": "~=",
-    "≤": "<=",
-    "≥": ">=",
-    "≠": "!=",
-    "×": "x",
-    "°": " deg",
-    "→": "->",
-    "²": "^2",
-    "³": "^3",
-    "—": "-",
-    "–": "-",
-    "•": "*",
-    "“": '"',
-    "”": '"',
-    "’": "'",
-    "‘": "'",
-}
-
-_BRAND_INDIGO = colors.HexColor("#312E81")
-_BRAND_SLATE = colors.HexColor("#1E293B")
-_MUTED_TEXT = colors.HexColor("#475569")
-_LIGHT_BG = colors.HexColor("#F8FAFC")
-_BORDER_COLOR = colors.HexColor("#CBD5E1")
-_WARN_BG = colors.HexColor("#FFFBEB")
-_WARN_BORDER = colors.HexColor("#F59E0B")
-_DISCLAIMER_BG = colors.HexColor("#FEF2F2")
-_DISCLAIMER_BORDER = colors.HexColor("#DC2626")
-
-_DEFAULT_LIMITATIONS: tuple[str, ...] = (
-    "Computational image analysis is experimental and NOT clinically validated.",
-    "Image quality, lighting, skin tone, hair, shadows, and framing affect measurement reliability.",
-    "Pixel-space area and diameter are uncalibrated and NOT equivalent to physical millimeters.",
-    "Asymmetry, border, color, and shape metrics are computational observations, not clinical ABCD scores.",
-    "Photographic comparisons reflect image-space differences only and do NOT confirm biological change.",
-)
-
-
-def _normalize_text_for_pdf(raw: str | None, *, unicode_font: bool) -> str:
-    """Convert light Markdown/LaTeX markers to readable text and escape for ReportLab XML."""
-    text = str(raw or "")
-    # Replace simple inline LaTeX delimiters
-    text = re.sub(r"\\(?:text|mathrm)\{([^{}]*)\}", r"\1", text)
-    for pattern, symbol in _LATEX_TO_UNICODE:
-        text = re.sub(pattern, symbol, text)
-    text = text.replace("$", "").replace(r"\(", "").replace(r"\)", "")
-    # Strip control characters except newline/tab
-    text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", text)
-    if not unicode_font:
-        for u_char, replacement in _UNICODE_TO_ASCII_FALLBACK.items():
-            text = text.replace(u_char, replacement)
-        text = text.encode("latin-1", errors="replace").decode("latin-1")
-    return text.strip()
-
-
-def _safe_xml(raw: str | None, *, unicode_font: bool) -> str:
-    return escape(_normalize_text_for_pdf(raw, unicode_font=unicode_font))
-
-
-def _format_num(value: Any, *, digits: int = 2, suffix: str = "") -> str:
-    if isinstance(value, bool) or value is None:
-        return "Not available"
-    if isinstance(value, (int, float)):
-        return f"{value:.{digits}f}{suffix}" if isinstance(value, float) else f"{value}{suffix}"
-    return str(value)
-
-
 _ZERO_WIDTH_CHARS = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
 
 
@@ -225,6 +119,9 @@ def validate_report_safety(payload: PdfReportRequest) -> list[str]:
     findings: list[str] = []
     texts_to_check: list[tuple[str, str]] = [
         ("lesion_name", payload.lesion_name),
+        ("patient_name", payload.patient_name or ""),
+        ("notes", payload.notes),
+        ("previous_notes", payload.previous_notes),
         ("educational_explanation", payload.educational_explanation),
         ("recommended_next_step", payload.recommended_next_step),
     ]
@@ -260,508 +157,199 @@ def validate_report_safety(payload: PdfReportRequest) -> list[str]:
     return findings
 
 
-class _NumberedCanvas(Canvas):
-    """Two-pass ReportLab canvas rendering consistent headers and 'Page X of Y' footers."""
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **kwargs)
-        self._saved_page_states: list[dict[str, Any]] = []
-
-    def showPage(self) -> None:  # noqa: N802 (ReportLab API)
-        self._saved_page_states.append(dict(self.__dict__))
-        self._startPage()
-
-    def save(self) -> None:
-        page_count = len(self._saved_page_states)
-        for state in self._saved_page_states:
-            self.__dict__.update(state)
-            self._draw_chrome(page_count)
-            super().showPage()
-        super().save()
-
-    def _draw_chrome(self, page_count: int) -> None:
-        font_regular, _, _ = _ensure_fonts()
-        width, height = A4
-        self.saveState()
-        self.setStrokeColor(_BORDER_COLOR)
-        self.setLineWidth(0.5)
-        # Running header (pages 2+)
-        if self._pageNumber > 1:
-            self.setFont(font_regular, 8)
-            self.setFillColor(_MUTED_TEXT)
-            self.drawString(18 * mm, height - 11 * mm, "DermaGuard AI - Educational Risk-Awareness Report")
-            self.line(18 * mm, height - 13 * mm, width - 18 * mm, height - 13 * mm)
-        # Footer on every page
-        self.line(18 * mm, 14 * mm, width - 18 * mm, 14 * mm)
-        self.setFont(font_regular, 7.5)
-        self.setFillColor(_MUTED_TEXT)
-        self.drawString(
-            18 * mm,
-            9.5 * mm,
-            "Educational & Risk-Awareness Use Only - NOT a medical diagnosis or clinical device.",
-        )
-        self.drawRightString(
-            width - 18 * mm,
-            9.5 * mm,
-            f"Page {self._pageNumber} of {page_count}",
-        )
-        self.restoreState()
+CATEGORIES = {
+    "ACK": "Actinic keratosis", "BCC": "Basal cell carcinoma",
+    "MEL": "Melanoma", "NEV": "Melanocytic nevus",
+    "SCC": "Squamous cell carcinoma", "SEK": "Seborrheic keratosis",
+}
 
 
-def _kv_table(rows: list[tuple[str, str]], *, font_regular: str, font_bold: str, unicode_font: bool) -> Table:
-    label_style = ParagraphStyle(
-        "DGKVLabel",
-        fontName=font_bold,
-        fontSize=8.5,
-        leading=11,
-        textColor=_BRAND_SLATE,
-    )
-    value_style = ParagraphStyle(
-        "DGKVValue",
-        fontName=font_regular,
-        fontSize=8.5,
-        leading=11.5,
-        textColor=colors.HexColor("#0F172A"),
-    )
-    data = [
-        [
-            Paragraph(_safe_xml(k, unicode_font=unicode_font), label_style),
-            Paragraph(_safe_xml(v, unicode_font=unicode_font), value_style),
-        ]
-        for k, v in rows
-    ]
-    tbl = Table(data, colWidths=[58 * mm, 116 * mm], repeatRows=0)
-    tbl.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (0, -1), _LIGHT_BG),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("GRID", (0, 0), (-1, -1), 0.4, _BORDER_COLOR),
-                ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ]
-        )
-    )
-    return tbl
+def _photo(encoded, digest):
+    import base64
+    import hashlib
+    from PIL import Image, ImageOps
+    if not encoded:
+        return None
+    try:
+        data = base64.b64decode(encoded, validate=True)
+        if len(data) > 10 * 1024**2 or hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError
+        with Image.open(io.BytesIO(data)) as image:
+            if image.width * image.height > 16_000_000:
+                raise ValueError
+            result = ImageOps.exif_transpose(image).convert("RGB")
+            result.thumbnail((1100, 1100), Image.Resampling.LANCZOS)
+            return result
+    except (ValueError, OSError, Image.DecompressionBombError):
+        raise ImageProcessingError(code="INVALID_REPORT_IMAGE", status_code=422,
+                                   message="Unable to verify the photograph.") from None
 
 
-def _build_explanation_flowables(
-    raw_text: str,
-    *,
-    body_style: ParagraphStyle,
-    subhead_style: ParagraphStyle,
-    bullet_style: ParagraphStyle,
-    unicode_font: bool,
-) -> list[Any]:
-    normalized = _normalize_text_for_pdf(raw_text, unicode_font=unicode_font)
-    if not normalized:
-        return [
-            Paragraph(
-                "No additional AI-generated explanation was provided for this report.",
-                body_style,
-            )
-        ]
-
-    flowables: list[Any] = []
-    for raw_line in normalized.splitlines():
-        line = raw_line.strip()
-        if not line:
-            continue
-        if re.match(r"^(?:---+|\*\*\*+)$", line):
-            flowables.append(Spacer(1, 2 * mm))
-            flowables.append(HRFlowable(width="100%", thickness=0.4, color=_BORDER_COLOR))
-            flowables.append(Spacer(1, 2 * mm))
-            continue
-        heading_match = re.match(r"^#{1,3}\s+(.+)$", line)
-        if heading_match:
-            clean = heading_match.group(1).replace("**", "").replace("`", "")
-            flowables.append(Paragraph(escape(clean), subhead_style))
-            continue
-        bullet_match = re.match(r"^(?:[-*+]|\d+\.)\s+(.+)$", line)
-        if bullet_match:
-            clean = bullet_match.group(1).replace("**", "").replace("`", "")
-            flowables.append(Paragraph(f"- {escape(clean)}", bullet_style))
-            continue
-        clean = line.replace("**", "").replace("`", "")
-        flowables.append(Paragraph(escape(clean), body_style))
-    return flowables
+def _attention(photo, encoded):
+    import base64
+    from PIL import Image
+    if photo is None or not encoded:
+        return None
+    try:
+        with Image.open(io.BytesIO(base64.b64decode(encoded, validate=True))) as layer:
+            if layer.format != "PNG" or layer.mode != "RGBA" or max(layer.size) > 224:
+                raise ValueError
+            scale = 224 / max(photo.size)
+            expected = tuple(max(1, round(n * scale)) for n in photo.size)
+            if any(abs(a-b)>1 for a,b in zip(expected,layer.size)):
+                raise ValueError
+            layer = layer.resize(photo.size, Image.Resampling.BILINEAR)
+            layer.putalpha(layer.getchannel("A").point(lambda a: round(a * .6)))
+            return Image.alpha_composite(photo.convert("RGBA"), layer).convert("RGB")
+    except (ValueError, OSError, Image.DecompressionBombError):
+        raise ImageProcessingError(code="INVALID_REPORT_IMAGE", status_code=422,
+                                   message="Could not verify the attention map.") from None
 
 
 def generate_pdf_report_bytes(payload: PdfReportRequest) -> bytes:
-    """Validate safety and render a structured, multi-section PDF report in memory.
+    """Render only verified record facts, with a fixed page budget."""
+    import hashlib
+    from reportlab.lib.utils import ImageReader
+    if validate_report_safety(payload):
+        raise ImageProcessingError(code="REPORT_SAFETY_REJECTED", status_code=422,
+                                   message="The report did not pass the medical safety check.")
+    original = _photo(payload.photo_base64, payload.image_sha256)
+    previous = _photo(payload.previous_photo_base64, payload.previous_image_sha256)
+    comparison = payload.historical_comparison or {}
+    paired = bool(payload.previous_record_id and comparison.get("status") == "available")
+    prediction = None if payload.abstained else payload.ml_prediction
+    values = prediction.raw.model_dump() if prediction else {}
+    unique = values and list(values.values()).count(max(values.values())) == 1
+    overlay = _attention(original, payload.attention_base64) if unique else None
+    ref = hashlib.sha256((payload.user_reference + "|" + payload.current_record_id).encode()).hexdigest()[:8].upper()
+    regular, bold, _ = _ensure_fonts()
+    output = io.BytesIO()
+    canvas = Canvas(output, pagesize=A4, pageCompression=1)
+    canvas.setTitle("DermaGuard AI - Skin Assessment Report")
+    width, height = A4
+    forest, muted, ink, line, warm = "#193C34", "#52796F", "#242823", "#E2E5DB", "#F5F3EA"
+    margin = 39
+    end = width - margin
+    span = end - margin
 
-    Raises ``ImageProcessingError(code="REPORT_SAFETY_REJECTED", status_code=422)``
-    if prohibited diagnostic, classification, ABCD, uncalibrated physical-size,
-    biological-progression, or treatment claims are present.
-    """
-    safety_violations = validate_report_safety(payload)
-    if safety_violations:
-        raise ImageProcessingError(
-            code="REPORT_SAFETY_REJECTED",
-            message=(
-                "PDF report generation was blocked because the report content failed "
-                "deterministic medical-safety validation."
-            ),
-            status_code=422,
-            details=[{"reason": item} for item in safety_violations[:10]],
-        )
+    def label(x, y, text, size=10, color=ink, font=regular, right=False):
+        canvas.setFillColor(colors.HexColor(color))
+        canvas.setFont(font, size)
+        (canvas.drawRightString if right else canvas.drawString)(x, height-y, str(text))
 
-    font_regular, font_bold, unicode_font = _ensure_fonts()
-    styles = getSampleStyleSheet()
+    def rule(y):
+        canvas.setStrokeColor(colors.HexColor(line))
+        canvas.line(margin, height-y, end, height-y)
 
-    title_style = ParagraphStyle(
-        "DGTitle",
-        parent=styles["Title"],
-        fontName=font_bold,
-        fontSize=16,
-        leading=20,
-        textColor=_BRAND_INDIGO,
-        alignment=0,
-        spaceAfter=2,
-    )
-    subtitle_style = ParagraphStyle(
-        "DGSubtitle",
-        fontName=font_regular,
-        fontSize=9,
-        leading=12,
-        textColor=_MUTED_TEXT,
-        spaceAfter=8,
-    )
-    section_style = ParagraphStyle(
-        "DGSection",
-        fontName=font_bold,
-        fontSize=11,
-        leading=14,
-        textColor=_BRAND_INDIGO,
-        spaceBefore=10,
-        spaceAfter=4,
-    )
-    tag_style = ParagraphStyle(
-        "DGTag",
-        fontName=font_regular,
-        fontSize=7.5,
-        leading=10,
-        textColor=_MUTED_TEXT,
-        spaceAfter=3,
-    )
-    body_style = ParagraphStyle(
-        "DGBody",
-        fontName=font_regular,
-        fontSize=8.8,
-        leading=12.5,
-        textColor=colors.HexColor("#0F172A"),
-        spaceAfter=3,
-    )
-    subhead_style = ParagraphStyle(
-        "DGSubhead",
-        fontName=font_bold,
-        fontSize=9.3,
-        leading=12.5,
-        textColor=_BRAND_SLATE,
-        spaceBefore=4,
-        spaceAfter=2,
-    )
-    bullet_style = ParagraphStyle(
-        "DGBullet",
-        fontName=font_regular,
-        fontSize=8.6,
-        leading=12,
-        leftIndent=10,
-        textColor=colors.HexColor("#0F172A"),
-        spaceAfter=1.5,
-    )
+    def block(x, y, text, maximum, size=10, lines=3, leading=14, *, suffix="..."):
+        words = str(text).split()
+        text = " ".join(words)
+        for i in range(lines):
+            if not text:
+                break
+            limit = min(len(text), 180)
+            while limit and pdfmetrics.stringWidth(text[:limit],regular,size)>maximum:
+                limit -= 1
+            if limit < len(text) and " " in text[:limit]:
+                limit = text[:limit].rfind(" ")
+            if not limit:
+                break
+            part = text[:limit]
+            text = text[limit:].lstrip()
+            if i == lines-1 and text:
+                while part and pdfmetrics.stringWidth(part + suffix, regular, size) > maximum:
+                    part = part[:-1]
+                part = part.rstrip() + suffix
+            label(x,y+i*leading,part,size)
 
-    buffer = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buffer,
-        pagesize=A4,
-        leftMargin=18 * mm,
-        rightMargin=18 * mm,
-        topMargin=18 * mm,
-        bottomMargin=19 * mm,
-        title=f"DermaGuard AI Report - {payload.lesion_id}",
-        author="DermaGuard AI (Educational Risk-Awareness System)",
-        subject="Structured Educational Skin Lesion Report (Non-Diagnostic)",
-    )
+    def date(value):
+        try:
+            return datetime.fromisoformat(value.replace("Z","+00:00")).strftime("%d %b %Y")
+        except (ValueError, AttributeError):
+            return "Date unavailable"
 
-    generated_at = datetime.now(timezone.utc).isoformat()
-    disclaimer_text = payload.disclaimer or AGENT_EDUCATIONAL_DISCLAIMER
-    story: list[Any] = []
+    def header(page, title):
+        canvas.setFillColor(colors.HexColor(forest))
+        canvas.rect(0, height-85, width, 85, fill=1, stroke=0)
+        label(margin,31,"DermaGuard AI",13,"#FFFFFF",bold)
+        label(end,31,"Reference  DG-"+ref,10,"#FFFFFF",regular,True)
+        label(margin,64,title,23,"#FFFFFF","Times-Roman")
+        label(end,64,date(payload.image_upload_date),10,"#FFFFFF",regular,True)
+        rule(778)
+        label(margin,797,"AI-assisted assessment. Not a confirmed medical diagnosis.",9,forest,bold)
+        label(margin,816,"Generated "+datetime.now(timezone.utc).strftime("%d %b %Y"),9,muted)
+        label(end,816,f"Page {page} of {2 if paired else 1}",9,muted,regular,True)
 
-    # Document Header
-    story.append(Paragraph("DermaGuard AI - Educational Skin Lesion Report", title_style))
-    story.append(
-        Paragraph(
-            _safe_xml(
-                f"Structured Educational Summary (Non-Diagnostic) | Generated: {generated_at}",
-                unicode_font=unicode_font,
-            ),
-            subtitle_style,
-        )
-    )
-    story.append(HRFlowable(width="100%", thickness=1.2, color=_BRAND_INDIGO))
-    story.append(Spacer(1, 4 * mm))
+    def picture(x, y, image, caption, box_width, box_height):
+        canvas.setFillColor(colors.HexColor(warm))
+        canvas.rect(x,height-y-box_height,box_width,box_height,stroke=0,fill=1)
+        if image:
+            factor = min(box_width/image.width,box_height/image.height)
+            w,h = image.width*factor,image.height*factor
+            canvas.drawImage(ImageReader(image),x+(box_width-w)/2,height-y-(box_height+h)/2,w,h)
+        else:
+            label(x+15,y+box_height/2,"Photograph unavailable",10,muted)
+        label(x,y+box_height+16,caption,10,forest,bold)
 
-    # Section 1: User / Record Reference
-    story.append(Paragraph("1. User and Record Reference", section_style))
-    story.append(
-        _kv_table(
-            [
-                ("User Reference", payload.user_reference),
-                ("Lesion ID", payload.lesion_id),
-                ("Lesion Label", payload.lesion_name),
-                ("Current Record ID", payload.current_record_id),
-                ("Previous Record ID", payload.previous_record_id or "Not provided / single-record report"),
-                ("Report Status", payload.completion_status or "record_summary"),
-                ("Analysis Timestamp", payload.analysis_timestamp or generated_at),
-            ],
-            font_regular=font_regular,
-            font_bold=font_bold,
-            unicode_font=unicode_font,
-        )
-    )
-
-    # Section 2: Image Upload Date & Integrity
-    story.append(Paragraph("2. Image Upload Date and Integrity Metadata", section_style))
-    story.append(
-        _kv_table(
-            [
-                ("Current Image Upload Date", payload.image_upload_date),
-                ("Previous Image Upload Date", payload.previous_image_upload_date or "Not applicable"),
-                ("Original Image SHA-256", payload.image_sha256 or "Not provided"),
-                ("Original Image Handling", "Preserved read-only; never overwritten during analysis"),
-            ],
-            font_regular=font_regular,
-            font_bold=font_bold,
-            unicode_font=unicode_font,
-        )
-    )
-
-    # Section 3: Image Quality Assessment (Measured / Observed)
-    story.append(Paragraph("3. Image Quality Assessment", section_style))
-    story.append(Paragraph("Source: Deterministic image-quality heuristics (measured/observed data).", tag_style))
-    iq = payload.image_quality if isinstance(payload.image_quality, dict) else None
-    if iq:
-        blur = iq.get("blur") if isinstance(iq.get("blur"), dict) else {}
-        brightness = iq.get("brightness") if isinstance(iq.get("brightness"), dict) else {}
-        illumination = iq.get("illumination") if isinstance(iq.get("illumination"), dict) else {}
-        story.append(
-            _kv_table(
-                [
-                    ("Overall Quality Status", str(iq.get("overall_status") or "unavailable")),
-                    (
-                        "Blur Assessment",
-                        f"{blur.get('status', 'N/A')} (Laplacian variance: {_format_num(blur.get('laplacian_variance'))})",
-                    ),
-                    (
-                        "Brightness Assessment",
-                        f"{brightness.get('status', 'N/A')} (mean intensity: {_format_num(brightness.get('mean_brightness'))})",
-                    ),
-                    (
-                        "Illumination Assessment",
-                        f"{illumination.get('status', 'N/A')} (regional std: {_format_num(illumination.get('region_std'))}, range: {_format_num(illumination.get('region_range'))})",
-                    ),
-                ],
-                font_regular=font_regular,
-                font_bold=font_bold,
-                unicode_font=unicode_font,
-            )
-        )
+    header(1,"Skin Assessment Report")
+    label(margin,111,"Follow-up assessment" if paired else "Individual assessment",11,forest,bold)
+    label(end,111,"Photo quality  "+str((payload.image_quality or {}).get("overall_status","unavailable")).capitalize(),10,muted,regular,True)
+    block(margin,132,payload.lesion_name,span,11,1)
+    if payload.patient_name:
+        block(margin,150,"Patient  "+payload.patient_name,span,10,1)
+    note_suffix = "...  Full note available in your journal."
+    if payload.notes:
+        block(margin,168 if payload.patient_name else 151,"Your note  "+payload.notes,span,9.5,3 if payload.patient_name else 4,13, suffix=note_suffix)
+    box = (span-18)/2
+    photo_height = 164 if prediction else 300
+    offset = photo_height - 164
+    picture(margin,211,original,"Original photograph",box if overlay else span,photo_height)
+    if overlay:
+        picture(margin+box+18,211,overlay,"Model attention map",box,164)
+    label(margin,422+offset,"Assessment findings",14,forest,bold)
+    quality = (payload.image_quality or {}).get("overall_status")
+    summary = {"poor":"Lighting or focus limited the review. Consider a clearer photograph.",
+               "fair":"The photograph has some quality limitations.",
+               "acceptable":"The photograph passed the recorded quality checks."}.get(quality,"Photo quality information is unavailable.")
+    block(margin,442+offset,summary,span,10,2)
+    rule(465+offset)
+    if prediction:
+        label(margin,489,"AI model findings",14,forest,bold)
+        label(end,489,"Raw, uncalibrated scores",10,muted,bold,True)
+        for i,(code,value) in enumerate(sorted(values.items(),key=lambda item:-item[1])):
+            y = 511+i*22
+            label(margin,y,CATEGORIES[code],10)
+            label(end,y,f"{value:.1%}",10,forest,bold,True)
+            rule(y+6)
+        block(margin,650,"The model covers only six categories and cannot reliably recognize other conditions. These scores do not measure your chance of disease.",span,10,3)
     else:
-        story.append(Paragraph("Image quality assessment data is not available for this report.", body_style))
-
-    # Section 4: Extracted Visual Features (Measured / Experimental)
-    story.append(Paragraph("4. Extracted Visual Features (Experimental)", section_style))
-    story.append(
-        Paragraph(
-            "Source: Classical OpenCV image-space measurements (uncalibrated pixel units; NOT clinical ABCD scores or diagnoses).",
-            tag_style,
-        )
-    )
-    vf = payload.visual_features if isinstance(payload.visual_features, dict) else None
-    if vf:
-        seg = vf.get("segmentation") if isinstance(vf.get("segmentation"), dict) else {}
-        asym = vf.get("asymmetry") if isinstance(vf.get("asymmetry"), dict) else {}
-        border = vf.get("border") if isinstance(vf.get("border"), dict) else {}
-        area = vf.get("area") if isinstance(vf.get("area"), dict) else {}
-        shape = vf.get("shape") if isinstance(vf.get("shape"), dict) else {}
-        story.append(
-            _kv_table(
-                [
-                    ("Overall Reliability", str(vf.get("overall_reliability") or "unavailable")),
-                    ("Segmentation Status", f"{seg.get('status', 'N/A')} ({seg.get('method', 'N/A')})"),
-                    ("Combined Asymmetry Index", _format_num(asym.get("combined_asymmetry_index"), digits=4)),
-                    (
-                        "Border Geometry",
-                        f"Circularity: {_format_num(border.get('circularity'), digits=4)}, Solidity: {_format_num(border.get('solidity'), digits=4)}",
-                    ),
-                    (
-                        "Contour Area (Uncalibrated)",
-                        f"{_format_num(area.get('contour_area_px'), digits=1, suffix=' px^2')} (physical scale calibrated: False; mm unavailable)",
-                    ),
-                    (
-                        "Equivalent Diameter (Uncalibrated)",
-                        _format_num(shape.get("equivalent_diameter_px"), digits=2, suffix=" px"),
-                    ),
-                ],
-                font_regular=font_regular,
-                font_bold=font_bold,
-                unicode_font=unicode_font,
-            )
-        )
-    else:
-        story.append(
-            Paragraph(
-                "Experimental visual feature measurements were unavailable or blocked (no values were fabricated).",
-                body_style,
-            )
-        )
-
-    if payload.ml_prediction:
-        ml = payload.ml_prediction
-        story.append(Paragraph("Research model scores", section_style))
-        story.append(Paragraph("Stored prediction for this photograph. Scores do not establish a diagnosis.", body_style))
-        rows = [("Model version", ml.version), ("Artifact SHA-256 prefix", ml.artifact_sha256[:16])]
-        for name, score in ml.raw.model_dump().items():
-            calibrated = f" / calibrated {getattr(ml.calibrated, name):.2%}" if ml.calibrated else ""
-            rows.append((name, f"Raw {score:.2%}" + calibrated))
-        story.append(_kv_table(rows, font_regular=font_regular, font_bold=font_bold, unicode_font=unicode_font))
-
-    # Section 5: Historical Comparison Findings
-    story.append(Paragraph("5. Historical Comparison Findings", section_style))
-    story.append(
-        Paragraph(
-            "Source: User-confirmed photographic comparison (image-space differences only; NOT biological progression).",
-            tag_style,
-        )
-    )
-    hc = payload.historical_comparison if isinstance(payload.historical_comparison, dict) else None
-    if hc:
-        details = hc.get("longitudinal_details") if isinstance(hc.get("longitudinal_details"), dict) else hc
-        alignment = details.get("alignment") if isinstance(details.get("alignment"), dict) else {}
-        diffs = details.get("detected_differences") if isinstance(details.get("detected_differences"), dict) else {}
-        color_diff = diffs.get("color") if isinstance(diffs.get("color"), dict) else {}
-        story.append(
-            _kv_table(
-                [
-                    ("Comparison Status", str(hc.get("status") or "unavailable")),
-                    ("Reliability Classification", str(hc.get("reliability") or details.get("reliability") or "unavailable")),
-                    ("Comparison ID", str(hc.get("comparison_id") or details.get("comparison_id") or "Not recorded")),
-                    (
-                        "Alignment Summary",
-                        f"Status: {alignment.get('status', 'N/A')}, Inliers: {alignment.get('inlier_matches', 'N/A')}",
-                    ),
-                    (
-                        "Photographic Color Diff (Delta E)",
-                        f"Mean: {_format_num(color_diff.get('mean_delta_e'))}, 95th pct: {_format_num(color_diff.get('p95_delta_e'))}",
-                    ),
-                    ("Summary Note", str(hc.get("message") or "Photographic differences do not confirm biological change.")),
-                ],
-                font_regular=font_regular,
-                font_bold=font_bold,
-                unicode_font=unicode_font,
-            )
-        )
-    else:
-        story.append(
-            Paragraph(
-                "No historical comparison findings are available for this record.",
-                body_style,
-            )
-        )
-
-    # Section 6: Agent-Generated Educational Explanation (Clearly Distinguished)
-    story.append(Paragraph("6. AI-Generated Educational Explanation", section_style))
-    story.append(
-        Paragraph(
-            "Source: Educational narrative based solely on verified tool outputs above. Clearly distinct from measured image values.",
-            tag_style,
-        )
-    )
-    story.extend(
-        _build_explanation_flowables(
-            payload.educational_explanation,
-            body_style=body_style,
-            subhead_style=subhead_style,
-            bullet_style=bullet_style,
-            unicode_font=unicode_font,
-        )
-    )
-    story.append(Spacer(1, 2 * mm))
-    story.append(
-        Paragraph(
-            f"<b>Recommended Next Step:</b> {_safe_xml(payload.recommended_next_step, unicode_font=unicode_font)}",
-            body_style,
-        )
-    )
-
-    # Section 7: Limitations, Warnings & Missing Information
-    story.append(Paragraph("7. Limitations, Warnings, and Missing Information", section_style))
-    if payload.warnings:
-        warn_items = [
-            Paragraph(f"- {_safe_xml(w, unicode_font=unicode_font)}", bullet_style)
-            for w in payload.warnings
-        ]
-        warn_box = Table([[warn_items]], colWidths=[174 * mm])
-        warn_box.setStyle(
-            TableStyle(
-                [
-                    ("BACKGROUND", (0, 0), (-1, -1), _WARN_BG),
-                    ("BOX", (0, 0), (-1, -1), 0.7, _WARN_BORDER),
-                    ("LEFTPADDING", (0, 0), (-1, -1), 7),
-                    ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-                    ("TOPPADDING", (0, 0), (-1, -1), 5),
-                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-                ]
-            )
-        )
-        story.append(Paragraph("Warnings:", subhead_style))
-        story.append(warn_box)
-        story.append(Spacer(1, 2 * mm))
-
-    merged_limitations = list(dict.fromkeys([*payload.limitations, *_DEFAULT_LIMITATIONS]))
-    story.append(Paragraph("Key Limitations:", subhead_style))
-    for lim in merged_limitations:
-        story.append(Paragraph(f"- {_safe_xml(lim, unicode_font=unicode_font)}", bullet_style))
-
-    if payload.missing_information:
-        story.append(Paragraph("Missing or Unavailable Information:", subhead_style))
-        for item in payload.missing_information:
-            story.append(Paragraph(f"- {_safe_xml(item, unicode_font=unicode_font)}", bullet_style))
-
-    # Section 8: Professional Medical Evaluation Disclaimer
-    story.append(Spacer(1, 4 * mm))
-    story.append(Paragraph("8. Professional Medical Evaluation Disclaimer", section_style))
-    disc_box = Table(
-        [[Paragraph(_safe_xml(disclaimer_text, unicode_font=unicode_font), body_style)]],
-        colWidths=[174 * mm],
-    )
-    disc_box.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, -1), _DISCLAIMER_BG),
-                ("BOX", (0, 0), (-1, -1), 0.9, _DISCLAIMER_BORDER),
-                ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-            ]
-        )
-    )
-    story.append(disc_box)
-
-    try:
-        doc.build(story, canvasmaker=_NumberedCanvas)
-        return buffer.getvalue()
-    except ImageProcessingError:
-        raise
-    except Exception as exc:
-        raise ImageProcessingError(
-            code="PDF_GENERATION_FAILED",
-            message="Failed to render the educational PDF report.",
-            status_code=500,
-        ) from exc
-    finally:
-        buffer.close()
+        label(margin,491+offset,"Model findings",14,forest,bold)
+        block(margin,515+offset,"The model could not assess this photograph." if payload.abstained else "No model result is available for this photograph.",span)
+    label(margin,703,"Next steps",14,forest,bold)
+    block(margin,724,"Keep a dated photograph for comparison. If the spot changes or concerns you, speak with a qualified healthcare professional.",span,10,3)
+    canvas.showPage()
+    if paired:
+        header(2,"Follow-up comparison")
+        picture(margin,112,previous,"Previous  "+date(payload.previous_image_upload_date),box,218)
+        picture(margin+box+18,112,original,"Current  "+date(payload.image_upload_date),box,218)
+        label(margin,389,"What the photographs show",14,forest,bold)
+        reliability = comparison.get("reliability")
+        finding = {"unreliable":"The photographs could not be aligned reliably. A dependable comparison was not possible.",
+                   "limited":"The photographs could be compared only to a limited extent.",
+                   "reliable":"The photographs were aligned for comparison."}.get(reliability,"Comparison quality is unavailable.")
+        block(margin,415,finding,span,11,3,16)
+        diff = comparison.get("detected_differences") or {}
+        color = diff.get("color_difference") or diff.get("color") or {}
+        if reliability in ("limited","reliable") and isinstance(color,dict):
+            brightness = color.get("global_luminance_delta_l")
+            if isinstance(brightness,(float,int)) and math.isfinite(brightness):
+                label(margin,474,f"Measured image brightness difference  {brightness:+.1f} units",10)
+        block(margin,507 if reliability != "unreliable" else 469,"Light, distance and camera angle can change the appearance of a spot. Photographic differences do not confirm biological change.",span,11,3,16)
+        if payload.previous_notes:
+            label(margin,580,"Previous note",13,forest,bold)
+            block(margin,603,payload.previous_notes,span,10,5, suffix=note_suffix)
+        label(margin,703,"Next steps",14,forest,bold)
+        block(margin,724,"Use similar lighting and distance for future photos. Discuss any concerns with a healthcare professional.",span)
+        canvas.showPage()
+    canvas.save()
+    return output.getvalue()

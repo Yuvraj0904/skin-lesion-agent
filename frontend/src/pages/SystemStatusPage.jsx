@@ -5,11 +5,11 @@ export function SystemStatusPage() {
   const { health, loading, error, refresh } = useServiceHealth();
 
   return (
-    <div className="space-y-6">
+    <div className="stack">
       <div>
-        <h1 className="text-2xl font-bold text-white">System Health &amp; Diagnostics</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Real-time verification of frontend-to-backend connectivity and dependency state.
+        <h1 >System status</h1>
+        <p >
+          Check whether the service is available. Developer details appear below.
         </p>
       </div>
 

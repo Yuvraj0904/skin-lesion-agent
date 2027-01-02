@@ -28,6 +28,15 @@ class PdfReportRequest(BaseModel):
     analysis_timestamp: str | None = Field(default=None, max_length=64)
     completion_status: str | None = Field(default=None, max_length=64)
 
+    patient_name: str | None = Field(default=None, max_length=120)
+    notes: str = Field(default="", max_length=500)
+    previous_notes: str = Field(default="", max_length=500)
+    photo_base64: str | None = Field(default=None, max_length=13981016)
+    previous_photo_base64: str | None = Field(default=None, max_length=13981016)
+    previous_image_sha256: str | None = Field(default=None, max_length=64)
+    attention_base64: str | None = Field(default=None, max_length=300000)
+    abstained: bool = False
+
     # Measured / observed computational data (clearly distinguished from AI explanation)
     image_quality: dict[str, Any] | None = None
     visual_features: dict[str, Any] | None = None

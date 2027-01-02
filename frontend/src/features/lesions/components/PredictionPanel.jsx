@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatIsoTimestamp } from '../../../utils/formatters.js';
+import { conditionNames, photoDate } from '../conditions.js';
 
-const button = 'rounded-lg border border-cyan-700 px-3 py-1.5 text-xs font-medium text-cyan-200 hover:bg-cyan-900/40 disabled:opacity-50';
-const percent = n => (n * 100).toFixed(2) + '%';
+const percent = n => (n * 100).toFixed(1) + '%';
 
 export function PredictionPanel({ record, previous, imageUrl, status, api, onSave, onPdf, onExpired, pdfBusy }) {
-  const saved = record.mlPredictions || [];
+  const features = record.analysisResults;
+  const saved = record.abstained ? [] : record.mlPredictions || [];
   const [digest, select] = useState('');
   const [raw, setRaw] = useState(false);
   const [opacity, setOpacity] = useState(60);
@@ -14,12 +14,13 @@ export function PredictionPanel({ record, previous, imageUrl, status, api, onSav
   const pending = useRef(null);
   useEffect(() => () => pending.current?.abort(), []);
   const result = saved.find(p => p.artifact_sha256 === digest) || saved.at(-1);
-  const prior = previous?.mlPredictions?.find(p => p.version === result?.version && p.artifact_sha256 === result?.artifact_sha256);
+  const prior = !previous?.abstained && previous?.mlPredictions?.find(p => p.version === result?.version && p.artifact_sha256 === result?.artifact_sha256);
   const calibrated = !raw && result?.calibrated;
   const values = calibrated || result?.raw;
   const baseline = calibrated ? prior?.calibrated : prior?.raw;
   const ranked = values && Object.entries(values).sort((a, b) => b[1] - a[1]);
-  const canRun = status?.available && imageUrl && !saved.some(p => p.artifact_sha256 === status.artifact_sha256);
+  const uniqueLead = ranked && ranked[0][1] > ranked[1][1];
+  const canRun = !record.abstained && status?.available && imageUrl && !saved.some(p => p.artifact_sha256 === status.artifact_sha256);
 
   async function predict() {
     if (pending.current) return;
@@ -37,6 +38,7 @@ export function PredictionPanel({ record, previous, imageUrl, status, api, onSav
     } catch (err) {
       if (controller.signal.aborted) return;
       if (err.statusCode === 401) onExpired('Please sign in again to request model scores.');
+      else if (err.statusCode === 429) setError('Too many requests. Wait a few minutes and try again.');
       else setError('Could not verify a new result. Retry or refresh model availability.');
     } finally {
       pending.current = null;
@@ -44,61 +46,60 @@ export function PredictionPanel({ record, previous, imageUrl, status, api, onSav
     }
   }
 
-  if (!result && !canRun && !error) return null;
-  return <div className="mt-3 space-y-3 rounded-xl border border-slate-700 bg-slate-950/60 p-4 text-sm">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <strong className="text-slate-100">Research model scores</strong>
-      {canRun && <button className={button} type="button" disabled={busy} onClick={predict}>
-        {busy ? 'Checking photograph…' : 'Run model'}
+  return <div className="findings">
+    <div className="spread"><h3>AI model findings</h3>
+      {canRun && <button type="button" className="btn primary" disabled={busy} onClick={predict}>
+        {busy ? 'Checking photograph…' : 'Run assessment'}
       </button>}
     </div>
-    {error && <p role="alert" className="text-rose-200">{error}</p>}
+    {error && <p role="alert" className="error">{error}</p>}
+    {record.abstained && <p className="warning">The model could not assess this photograph. Try a clearer photo.</p>}
+    {!result && !record.abstained && <p>{canRun ? 'Check this photo against six supported categories.' : 'No model scores available for this photograph.'}</p>}
     {result && <>
-      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
-        <select aria-label="Saved model version" value={result.artifact_sha256}
-          className="max-w-full rounded bg-slate-800 p-2" onChange={e => { select(e.target.value); setRaw(false); }}>
-          {saved.map(p => <option key={p.artifact_sha256} value={p.artifact_sha256}>
-            {p.version} · {p.artifact_sha256.slice(0, 8)}
-          </option>)}
-        </select>
-        <span>{formatIsoTimestamp(result.predictedAt)}</span>
-        {result.calibrated && <label><input type="checkbox" checked={raw}
-          onChange={e => setRaw(e.target.checked)} /> Show raw scores</label>}
+      <p className="caption">{calibrated ? 'Calibrated' : 'Raw, uncalibrated'} scores. These are not disease probabilities.</p>
+      {baseline && <p className="caption">Previous photograph shown at right</p>}
+      {previous && !baseline && <p className="caption">{prior ? 'No previous calibrated scores. Select raw scores to compare.' : 'No matching model version and artifact for the previous photograph.'}</p>}
+      <div className="score-list">
+        {ranked.map(([code,value]) => <div className="score" key={code}>
+          <span>{conditionNames[code]}</span><strong>{percent(value)}</strong>
+          {baseline && <span className="caption">{percent(baseline[code])}</span>}
+          <span className="bar"><span style={{width:percent(value)}}/></span>
+        </div>)}
       </div>
-      <div className="flex flex-wrap gap-5">
-        <div className="min-w-0 flex-1 basis-56 space-y-2">
-          <p className="text-xs text-slate-400">{calibrated ? 'Calibrated' : 'Raw'} scores
-            {baseline && ' · Previous photograph shown at right'}</p>
-          {previous && !baseline && <p className="text-xs text-slate-400">
-            {prior ? 'No previous calibrated scores. Select raw scores to compare.'
-              : 'No matching model version and artifact for the previous photograph.'}
-          </p>}
-          {ranked.map(([code, value]) => <div key={code} className="flex items-center gap-2 text-xs tabular-nums">
-            <span className="w-8 text-slate-200">{code}</span>
-            <div className="h-2 flex-1 overflow-hidden rounded bg-slate-800">
-              <div className="h-full rounded bg-cyan-400" style={{ width: percent(value) }} />
-            </div>
-            <span className="w-16 text-right text-white">{percent(value)}</span>
-            {baseline && <span className="w-16 text-right text-slate-400">{percent(baseline[code])}</span>}
-          </div>)}
-          {result.explanation && (!raw || !result.calibrated) && <p className="text-xs text-slate-300">{result.explanation}</p>}
+      <p className="caption">The model covers only six categories. It cannot reliably recognize other conditions.</p>
+      {result.explanation && !raw && <p>{result.explanation}</p>}
+      {result.heatmap && imageUrl && uniqueLead ? <figure className="attention">
+        <figcaption>Model attention map</figcaption>
+        <div className="photo-layer">
+          <img src={imageUrl} crossOrigin="use-credentials" alt="Original photograph"/>
+          <img src={'data:image/png;base64,' + result.heatmap} alt="Model attention map" style={{opacity:opacity/100}}/>
         </div>
-        {result.heatmap && imageUrl ? <figure className="w-full max-w-60 space-y-2">
-          <div className="relative overflow-hidden rounded-lg">
-            <img src={imageUrl} crossOrigin="use-credentials" alt="Source photograph" className="block h-auto w-full" />
-            <img src={'data:image/png;base64,' + result.heatmap} alt="Grad-CAM attribution"
-              className="absolute inset-0 h-full w-full" style={{ opacity: opacity / 100 }} />
-          </div>
-          <figcaption className="text-xs text-slate-300">Grad-CAM · {ranked[0][0]} model attribution</figcaption>
-          <label className="block text-xs text-slate-300">Overlay opacity {opacity}%
-            <input className="w-full accent-cyan-400" type="range" min="0" max="100"
-              value={opacity} onChange={e => setOpacity(Number(e.target.value))} />
-          </label>
-        </figure> : <p className="text-xs text-slate-400">Grad-CAM unavailable</p>}
-      </div>
-      <p className="text-xs text-slate-400">Scores and attribution cannot establish a diagnosis, clinical location or biological change.</p>
-      {result === saved.at(-1) && <button type="button" className={button} disabled={pdfBusy}
-        onClick={() => onPdf(record.recordId)}>Download latest scores PDF</button>}
+        <label>Map opacity {opacity}%<input type="range" min="0" max="100"
+          value={opacity} onChange={e=>setOpacity(Number(e.target.value))}/></label>
+        <p className="caption">This shows where the model focused. It does not identify a medical finding.</p>
+      </figure> : <p className="caption">{uniqueLead ? 'Attention map unavailable' : 'Attention map withheld because the highest scores are tied.'}</p>}
     </>}
+    <div className="next"><h3>Next steps</h3><p>Keep a dated photo for comparison. If the spot changes or concerns you, speak with a healthcare professional.</p></div>
+    {onPdf && (!result || result === saved.at(-1)) && <button className="btn" disabled={pdfBusy}
+      onClick={()=>onPdf(record.recordId)}>{pdfBusy ? 'Preparing report…' : 'Download report'}</button>}
+    <details className="technical"><summary>Technical details</summary>
+      <dl className="facts"><dt>Record</dt><dd>{record.recordId}</dd><dt>Assessment</dt><dd>{record.lesionId}</dd>
+        <dt>Features</dt><dd>{features?.overall_reliability || 'Unavailable'}</dd>
+        <dt>Segmentation</dt><dd>{features?.segmentation?.status || 'Unavailable'}</dd>
+        {features?.segmentation?.method && <><dt>Method</dt><dd>{features.segmentation.method}</dd></>}
+        {Number.isFinite(features?.border?.contour_area_px2) && <><dt>Image area</dt><dd>{features.border.contour_area_px2.toFixed(1)} px²</dd></>}
+        {Number.isFinite(features?.asymmetry?.combined_asymmetry_index) && <><dt>Asymmetry index</dt><dd>{features.asymmetry.combined_asymmetry_index.toFixed(3)}</dd></>}
+        {Number.isFinite(record.imageQuality?.blur?.laplacian_variance) && <><dt>Focus measure</dt><dd>{record.imageQuality.blur.laplacian_variance.toFixed(1)}</dd></>}
+        {result && <><dt>Model version</dt><dd>{result.version}</dd><dt>Metadata SHA-256</dt><dd>{result.artifact_sha256}</dd>
+          <dt>Image SHA-256</dt><dd>{result.image_sha256}</dd><dt>Predicted</dt><dd>{photoDate(result.predictedAt)}</dd></>}
+      </dl>
+      {result && <div className="field"><label>Saved model version
+        <select aria-label="Saved model version" value={result.artifact_sha256}
+          onChange={e=>{select(e.target.value);setRaw(false)}}>
+          {saved.map(p=><option key={p.artifact_sha256} value={p.artifact_sha256}>{p.version} · {p.artifact_sha256.slice(0,8)}</option>)}
+        </select></label>
+        {result.calibrated && <label><input type="checkbox" checked={raw} onChange={e=>setRaw(e.target.checked)}/> Show raw scores</label>}
+      </div>}
+    </details>
   </div>;
 }

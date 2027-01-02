@@ -187,7 +187,7 @@ describe('Phase 6 — PDF Report Download UI', () => {
 
     await waitFor(() =>
       expect(
-        screen.getByText('PDF report downloaded (dermaguard-report-les_pdf_1-rec_2.pdf).'),
+        screen.getByText('Your report has been downloaded.'),
       ).toBeInTheDocument(),
     );
     expect(URL.createObjectURL).toHaveBeenCalledTimes(1);

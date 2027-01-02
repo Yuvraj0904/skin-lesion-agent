@@ -255,7 +255,7 @@ describe('Frontend Authentication Integration (Phase 2.7)', () => {
     fireEvent.change(screen.getByLabelText(/Email Address/i), {
       target: { value: 'alice.smith@example.com' },
     });
-    fireEvent.change(screen.getByLabelText(/Password/i), {
+    fireEvent.change(screen.getByLabelText(/^Password$/i), {
       target: { value: 'ValidPassword123!' },
     });
     fireEvent.click(screen.getByRole('button', { name: /^Sign In$/i }));
@@ -400,7 +400,7 @@ describe('Frontend Authentication Integration (Phase 2.7)', () => {
     fireEvent.change(screen.getByLabelText(/Email Address/i), {
       target: { value: 'alice.smith@example.com' },
     });
-    fireEvent.change(screen.getByLabelText(/Password/i), {
+    fireEvent.change(screen.getByLabelText(/^Password$/i), {
       target: { value: 'WrongPassword123!' },
     });
     fireEvent.click(screen.getByRole('button', { name: /^Sign In$/i }));
@@ -411,7 +411,7 @@ describe('Frontend Authentication Integration (Phase 2.7)', () => {
 
     // Pending state prevents duplicate submissions and preserves spaces in password
     const paddedPassword = '  KeepSpacesPassword123!  ';
-    fireEvent.change(screen.getByLabelText(/Password/i), {
+    fireEvent.change(screen.getByLabelText(/^Password$/i), {
       target: { value: paddedPassword },
     });
 
@@ -460,7 +460,7 @@ describe('Frontend Authentication Integration (Phase 2.7)', () => {
     // Client-side validation checks
     fireEvent.change(screen.getByLabelText(/Full Name/i), { target: { value: 'A' } });
     fireEvent.change(screen.getByLabelText(/Email Address/i), { target: { value: 'bad-email' } });
-    fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: 'short' } });
+    fireEvent.change(screen.getByLabelText(/^Password$/i), { target: { value: 'short' } });
     fireEvent.click(screen.getByRole('button', { name: /Create Account/i }));
 
     expect(screen.getByText(/Name must be at least 2 characters long\./i)).toBeInTheDocument();
@@ -473,7 +473,7 @@ describe('Frontend Authentication Integration (Phase 2.7)', () => {
     fireEvent.change(screen.getByLabelText(/Email Address/i), {
       target: { value: 'Bob.Lee@Example.com' },
     });
-    fireEvent.change(screen.getByLabelText(/Password/i), {
+    fireEvent.change(screen.getByLabelText(/^Password$/i), {
       target: { value: 'StrongPassword123!' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Create Account/i }));
@@ -520,7 +520,7 @@ describe('Frontend Authentication Integration (Phase 2.7)', () => {
     fireEvent.click(logoutButtons[0]);
 
     expect(authApi.logout).toHaveBeenCalledTimes(1);
-    expect(screen.getAllByRole('button', { name: /Signing out\.\.\./i })[0]).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: /Signing out…/i })[0]).toBeDisabled();
 
     await act(async () => {
       rejectLogout();
@@ -551,7 +551,7 @@ describe('Frontend Authentication Integration (Phase 2.7)', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: /Welcome, Dr\. Alice Smith/i })).toBeInTheDocument();
     });
-    expect(screen.getByRole('link', { name: /^Dashboard$/i })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: /^Home$/i })).toHaveAttribute('aria-current', 'page');
     loginView.unmount();
 
     const conflictApi = createMockAuthApi({
@@ -569,7 +569,7 @@ describe('Frontend Authentication Integration (Phase 2.7)', () => {
 
     fireEvent.change(screen.getByLabelText(/Full Name/i), { target: { value: 'Dr. Alice' } });
     fireEvent.change(screen.getByLabelText(/Email Address/i), { target: { value: 'alice@example.com' } });
-    fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: 'StrongPassword123!' } });
+    fireEvent.change(screen.getByLabelText(/^Password$/i), { target: { value: 'StrongPassword123!' } });
     fireEvent.click(screen.getByRole('button', { name: /Create Account/i }));
 
     await waitFor(() => {
@@ -590,7 +590,7 @@ describe('Frontend Authentication Integration (Phase 2.7)', () => {
       expect(screen.getByRole('heading', { name: /Welcome, Dr\. Alice Smith/i })).toBeInTheDocument();
     });
 
-    expect(screen.getByRole('link', { name: /^Dashboard$/i })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: /^Home$/i })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('alice.smith@example.com')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Create Account/i })).not.toBeInTheDocument();
   });
@@ -611,7 +611,7 @@ describe('Frontend Authentication Integration (Phase 2.7)', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByRole('heading', { name: /System Health & Diagnostics/i }),
+        screen.getByRole('heading', { name: /System status/i }),
       ).toBeInTheDocument();
       expect(screen.getByText('connected')).toBeInTheDocument();
     });

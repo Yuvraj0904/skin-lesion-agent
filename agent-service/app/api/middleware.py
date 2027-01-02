@@ -97,6 +97,9 @@ class RequestGuardMiddleware:
             if raw_path in ("/api/v1/comparisons/compare", "/agent/analyze")
             else self.max_request_bytes
         )
+        if raw_path == "/api/v1/reports/pdf":
+            # Two bounded photographs as base64 plus the signed-map PNG and metadata.
+            effective_max_bytes = self.max_request_bytes * 3
         effective_timeout_seconds = (
             self.agent_request_timeout_seconds
             if raw_path == "/agent/analyze"

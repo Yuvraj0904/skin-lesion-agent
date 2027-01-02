@@ -1,90 +1,77 @@
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { ROUTES } from '../constants/routes.js';
-import { useAppContext } from '../context/AppContext.jsx';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, ChevronDown, Menu, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
+import { ROUTES } from '../constants/routes.js';
 
 export function Layout() {
-  const { appName, phase } = useAppContext();
   const { isAuthenticated, isLoading, isLoggingOut, logout, user } = useAuth();
   const navigate = useNavigate();
-
-  const navLinkClass = ({ isActive }) =>
-    `rounded-lg px-1 py-2 text-center sm:px-3 sm:py-1.5 text-sm font-medium transition-colors ${
-      isActive
-        ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/30'
-        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-    }`;
-
-  async function handleLogout() {
+  const location = useLocation();
+  const [open, setOpen] = useState(false);
+  const menu = useRef(null);
+  const trigger = useRef(null);
+  const account = useRef(null);
+  useEffect(() => {
+    setOpen(false);
+    if (account.current) account.current.open = false;
+    document.documentElement.scrollTop = 0;
+  }, [location.pathname, location.search]);
+  useEffect(() => {
+    const dismiss = event => {
+      if (account.current?.open && (event.key === 'Escape' ||
+        (event.type === 'pointerdown' && !account.current.contains(event.target)))) {
+        account.current.open = false;
+        if (event.key === 'Escape') {
+          account.current.querySelector('summary').focus();
+          return;
+        }
+      }
+      if (event.key === 'Escape' && open) { setOpen(false); trigger.current?.focus(); }
+      if (event.type === 'pointerdown' && !menu.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener('keydown', dismiss);
+    document.addEventListener('pointerdown', dismiss);
+    return () => { document.removeEventListener('keydown', dismiss); document.removeEventListener('pointerdown', dismiss); };
+  }, [open]);
+  async function signOut() {
     await logout();
     navigate(ROUTES.LOGIN, { replace: true });
   }
-
-  return (
-    <div className="min-h-screen flex flex-col bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800 bg-slate-900/70 backdrop-blur">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4 px-6 py-4">
-          <Link to={ROUTES.HOME} className="flex items-center gap-3">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30">
-              DG
-            </span>
-            <div>
-              <p className="text-sm font-semibold text-white">{appName}</p>
-              <p className="text-xs text-slate-400">{phase}</p>
-            </div>
-          </Link>
-
-          <nav className="grid w-full grid-cols-2 items-center gap-2 sm:flex sm:w-auto sm:flex-wrap" aria-label="Main navigation">
-            <NavLink to={ROUTES.HOME} className={navLinkClass} end>
-              Overview
-            </NavLink>
-            <NavLink to={ROUTES.STATUS} className={navLinkClass}>
-              System Health
-            </NavLink>
-
-            {isAuthenticated ? (
-              <>
-                <NavLink to={ROUTES.DASHBOARD} className={navLinkClass}>
-                  Dashboard
-                </NavLink>
-                <NavLink to={ROUTES.LESIONS} className={navLinkClass}>
-                  Lesion History
-                </NavLink>
-                <span className="hidden max-w-48 break-words px-2 text-xs text-slate-400 sm:inline">
-                  {user?.name}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  disabled={isLoggingOut}
-                  className="col-span-2 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-sm font-medium text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {isLoggingOut ? 'Signing out...' : 'Sign Out'}
-                </button>
-              </>
-            ) : !isLoading ? (
-              <>
-                <NavLink to={ROUTES.LOGIN} className={navLinkClass}>
-                  Sign In
-                </NavLink>
-                <NavLink to={ROUTES.REGISTER} className={navLinkClass}>
-                  Register
-                </NavLink>
-              </>
-            ) : (
-              <span className="px-3 py-1.5 text-xs text-slate-400">Checking session...</span>
-            )}
-          </nav>
-        </div>
-      </header>
-
-      <main className="mx-auto w-full max-w-5xl flex-1 px-6 py-10">
-        <Outlet />
-      </main>
-
-      <footer className="border-t border-slate-800 px-4 py-5 text-center text-xs text-slate-400">
-        Agentic AI-Based Skin Lesion Analysis &amp; Risk Awareness System — Educational &amp; Awareness Use Only
-      </footer>
-    </div>
-  );
+  return <div className="shell">
+    <a className="skip" href="#content">Skip to content</a>
+    <header className="masthead">
+      <div className="wrap mast-row" ref={menu}>
+        <Link className="brand" to={isAuthenticated ? ROUTES.DASHBOARD : ROUTES.HOME}>
+          <img src="/dg.svg" alt="" width="38" height="38" />DermaGuard <span>AI</span>
+        </Link>
+        <button className="menu-toggle" type="button" aria-label="Navigation" aria-expanded={open}
+          aria-controls="primary-nav" ref={trigger} onClick={() => setOpen(!open)}>
+          {open ? <X /> : <Menu />}
+        </button>
+        <nav id="primary-nav" aria-label="Main navigation" className={open ? 'nav open' : 'nav'}>
+          {isAuthenticated ? <>
+            <NavLink to={ROUTES.DASHBOARD}>Home</NavLink>
+            <NavLink to={ROUTES.LESIONS} className={location.search ? "new-entry" : undefined}>Assessment history</NavLink>
+            <Link className="btn primary" to="/lesions?new=1" onClick={() => setOpen(false)}>New assessment <ArrowRight /></Link>
+            <details className="account" ref={account}>
+              <summary aria-label="Account"><span>{user?.name?.slice(0,1).toUpperCase()}</span><ChevronDown /></summary>
+              <div><strong>{user?.name}</strong><p>{user?.email}</p>
+                <button disabled={isLoggingOut} onClick={signOut}>{isLoggingOut ? 'Signing out…' : 'Sign Out'}</button>
+              </div>
+            </details>
+          </> : !isLoading ? <>
+            <NavLink to={ROUTES.HOME} end>Overview</NavLink>
+            <NavLink to={ROUTES.LOGIN}>Sign In</NavLink>
+            <Link to={ROUTES.REGISTER} className="btn primary">Create account <ArrowRight /></Link>
+          </> : <span>Checking your session…</span>}
+        </nav>
+      </div>
+    </header>
+    <main className="wrap page" id="content" key={location.pathname}><Outlet /></main>
+    <footer className="foot"><div className="wrap spread">
+      <span>AI-assisted assessment. Not a confirmed medical diagnosis.</span>
+      <Link to={ROUTES.STATUS}>System status</Link>
+    </div></footer>
+  </div>;
 }
